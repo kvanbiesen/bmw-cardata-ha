@@ -81,7 +81,7 @@ from .const import (
     has_hv_battery,
 )
 from .coordinator import CardataCoordinator
-from .entity import CardataEntity, forget_removed_vehicles
+from .entity import CardataSensorEntity, forget_removed_vehicles
 from .fault_memory import FAULT_MEMORY_ATTRIBUTE_KEYS, FAULT_MEMORY_ICON
 from .runtime import CardataRuntimeData
 from .sensor_charging_energy import CardataChargingEnergySensor
@@ -132,7 +132,7 @@ def _parse_trip_timestamp(value: object) -> datetime | None:
     return parsed.astimezone(UTC) if parsed.utcoffset() is not None else None
 
 
-class CardataSensor(CardataEntity, RestoreSensor):
+class CardataSensor(CardataSensorEntity, RestoreSensor):
     """Sensor for generic telematic data."""
 
     _attr_should_poll = False
