@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -66,6 +67,7 @@ from .const import (
     DESC_SOC_DISPLAYED,
     DESC_SOC_HEADER,
     DESC_TRAVELLED_DISTANCE,
+    DESC_TRIP_END_TIME,
     DOMAIN,
     LOCATION_ALTITUDE_DESCRIPTOR,
     LOCATION_HEADING_DESCRIPTOR,
@@ -113,6 +115,22 @@ CHARGING_HISTORY_RESTORE_DESCRIPTORS = frozenset(
 )
 
 
+def _parse_trip_timestamp(value: object) -> datetime | None:
+    """Convert BMW epoch seconds or a restored ISO timestamp to UTC."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        return datetime.fromtimestamp(float(value), tz=UTC)
+    except (TypeError, ValueError, OverflowError, OSError):
+        if not isinstance(value, str):
+            return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed.astimezone(UTC) if parsed.utcoffset() is not None else None
+
+
 class CardataSensor(CardataEntity, RestoreSensor):
     """Sensor for generic telematic data."""
 
@@ -144,9 +162,19 @@ class CardataSensor(CardataEntity, RestoreSensor):
         if descriptor in (PREDICTED_SOC_DESCRIPTOR, MAGIC_SOC_DESCRIPTOR):
             self._attr_suggested_display_precision = 1
 
+        if descriptor == DESC_TRIP_END_TIME:
+            self._attr_device_class = SensorDeviceClass.TIMESTAMP
+
         state_class = self._determine_state_class()
         if state_class:
             self._attr_state_class = state_class
+
+    @property
+    def native_value(self) -> float | int | str | datetime | None:
+        """Expose the last-trip time without changing coordinator data."""
+        if self._descriptor == DESC_TRIP_END_TIME:
+            return _parse_trip_timestamp(self._attr_native_value)
+        return self._attr_native_value
 
     async def async_added_to_hass(self) -> None:
         """Restore state and subscribe to updates."""
@@ -178,7 +206,13 @@ class CardataSensor(CardataEntity, RestoreSensor):
                 if sensor_data is not None and sensor_data.native_value is not None:
                     state_value = str(sensor_data.native_value)
                     unit = sensor_data.native_unit_of_measurement
-                validated_state = validate_restored_state(state_value, unit, self._descriptor)
+                validated_state: float | str | None
+                if self._descriptor == DESC_TRIP_END_TIME:
+                    unit = None
+                    restored_time = _parse_trip_timestamp(state_value)
+                    validated_state = restored_time.timestamp() if restored_time is not None else None
+                else:
+                    validated_state = validate_restored_state(state_value, unit, self._descriptor)
                 if validated_state is None:
                     # Invalid restored state - skip restoration
                     last_state = None
@@ -284,7 +318,9 @@ class CardataSensor(CardataEntity, RestoreSensor):
             return
 
         original_unit = state.unit
-        normalized_unit = map_unit_to_ha(state.unit, self._descriptor)
+        normalized_unit = (
+            None if self._descriptor == DESC_TRIP_END_TIME else map_unit_to_ha(state.unit, self._descriptor)
+        )
         converted_value = convert_value_for_unit(state.value, original_unit, normalized_unit)
         # SMART FILTERING: Check if sensor's current state differs from new value
         current_value = getattr(self, "_attr_native_value", None)
