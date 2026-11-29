@@ -439,8 +439,10 @@ async def async_setup_cardata(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             # handling. Once that one has expired too there is nothing left to
             # try, so ask for a new authorization now. Only for a refusal: a
             # rate limit or a reply that is not JSON says nothing about the
-            # refresh token, and a reauth would end the setup retries.
-            if err.status in (400, 401, 403) and is_token_expired(entry)[0]:
+            # refresh token, and a reauth would end the setup retries. A custom
+            # broker does not need the token, so its stream still starts and the
+            # refresh loop asks for the reauth instead.
+            if err.status in (400, 401, 403) and is_token_expired(entry)[0] and not custom_mqtt_enabled:
                 raise ConfigEntryAuthFailed(f"BMW refused the token refresh: {err}") from err
             _LOGGER.warning(
                 "Initial token refresh failed for entry %s: %s; continuing with stored token",
