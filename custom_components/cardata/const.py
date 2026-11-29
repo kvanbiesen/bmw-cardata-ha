@@ -45,6 +45,7 @@ DESC_FUEL_LEVEL = "vehicle.drivetrain.fuelSystem.level"
 DESC_TRAVELLED_DISTANCE = "vehicle.vehicle.travelledDistance"
 DESC_CONDITION_BASED_SERVICES = "vehicle.status.conditionBasedServices"
 DESC_FAULT_MEMORY = "vehicle.electronicControlUnit.diagnosticTroubleCodes.raw"
+DESC_INSPECTION_DATE = "vehicle.status.serviceTime.inspectionDateLegal"
 DESC_TRIP_HVSOC = "vehicle.trip.segment.end.drivetrain.batteryManagement.hvSoc"
 DESC_TRIP_END_TIME = "vehicle.trip.segment.end.time"
 DESC_SOC_DISPLAYED = "vehicle.powertrain.electric.battery.stateOfCharge.displayed"
@@ -332,7 +333,7 @@ CBS_CONTAINER_DESCRIPTORS = [
     "vehicle.status.serviceDistance.next",
     "vehicle.status.serviceDistance.yellow",
     "vehicle.status.serviceTime.yellow",
-    "vehicle.status.serviceTime.inspectionDateLegal",
+    DESC_INSPECTION_DATE,
     "vehicle.status.serviceTime.hUandAuServiceYellow",
     DESC_TRAVELLED_DISTANCE,
 ]
