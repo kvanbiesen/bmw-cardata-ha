@@ -74,6 +74,7 @@ from .const import (
     LOCATION_LATITUDE_DESCRIPTOR,
     LOCATION_LONGITUDE_DESCRIPTOR,
     MAGIC_SOC_DESCRIPTOR,
+    OBFCM_PHEV_ONLY_DESCRIPTORS,
     OPENING_STATUS_DESCRIPTORS,
     PREDICTED_SOC_DESCRIPTOR,
     WINDOW_DESCRIPTORS,
@@ -543,6 +544,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         # Skip boolean values (they're binary sensors)
         state = coordinator.get_state(vin, descriptor)
         if state and isinstance(state.value, bool):
+            return
+
+        if (
+            descriptor in OBFCM_PHEV_ONLY_DESCRIPTORS
+            and not assume_sensor
+            and not has_hv_battery(coordinator.data.get(vin, {}))
+        ):
             return
 
         if not state and not assume_sensor and not from_signal:

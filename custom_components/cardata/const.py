@@ -80,6 +80,22 @@ DESC_OBFCM_DIST_INCREASING = (
 )
 DESC_OBFCM_DIST_OVERALL = "vehicle.drivetrain.fuelSystem.consumptionOverLifeTime.overall.referenceDistance"
 
+# Engine-state/charge-mode segmented OBFCM fields: only meaningful on a PHEV.
+# A non-PHEV reports -5 for these rather than omitting them (issue: 120i,
+# a CONV car, saw -5 on all five fuel/distance ones below).
+OBFCM_PHEV_ONLY_DESCRIPTORS = frozenset(
+    {
+        DESC_GRID_ENERGY_ENGINE_ON,
+        DESC_GRID_ENERGY_ENGINE_OFF,
+        DESC_FUEL_CONSUMED_CHARGE_DEPLETING,
+        DESC_FUEL_CONSUMED_CHARGE_INCREASING,
+        DESC_OBFCM_DIST_DEPLETING_ENGINE_OFF,
+        DESC_OBFCM_DIST_DEPLETING_ENGINE_ON,
+        DESC_OBFCM_DIST_INCREASING,
+        DESC_OBFCM_DIST_OVERALL,
+    }
+)
+
 # Ranges BMW's own data catalogue declares for a descriptor. A value outside
 # one of these is not a reading, it is a placeholder: every Neue Klasse car
 # seen so far reports the same 2777774 kWh/100km average consumption against
@@ -87,6 +103,7 @@ DESC_OBFCM_DIST_OVERALL = "vehicle.drivetrain.fuelSystem.consumptionOverLifeTime
 # dropped rather than shown.
 DESCRIPTOR_VALUE_LIMITS: dict[str, tuple[float, float]] = {
     DESC_AVG_ELECTRIC_CONSUMPTION: (0.0, 100.0),
+    **{descriptor: (0.0, float("inf")) for descriptor in OBFCM_PHEV_ONLY_DESCRIPTORS},
 }
 
 # Charge port descriptors, used to tell one plug-in apart from the next
