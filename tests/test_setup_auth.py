@@ -34,7 +34,14 @@ from homeassistant.config_entries import ConfigEntryState
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cardata.auth import CardataContainerManager
-from custom_components.cardata.const import BOOTSTRAP_COMPLETE, DOMAIN, HV_BATTERY_DESCRIPTORS
+from custom_components.cardata.const import (
+    BOOTSTRAP_COMPLETE,
+    DOMAIN,
+    HV_BATTERY_DESCRIPTORS,
+    OPTION_CUSTOM_MQTT_ENABLED,
+    OPTION_CUSTOM_MQTT_HOST,
+    OPTION_CUSTOM_MQTT_PORT,
+)
 from custom_components.cardata.device_flow import CardataAuthError
 from custom_components.cardata.stream import CardataStreamManager
 
@@ -57,10 +64,11 @@ TOKENS = {
 }
 
 
-def _entry(received_at: float) -> MockConfigEntry:
+def _entry(received_at: float, options: dict | None = None) -> MockConfigEntry:
     return MockConfigEntry(
         domain=DOMAIN,
         unique_id=CLIENT_ID,
+        options=options or {},
         data={
             "client_id": CLIENT_ID,
             "gcid": "gcid-1",
@@ -135,6 +143,39 @@ async def test_a_refused_refresh_with_an_expired_token_asks_for_reauth(hass):
     assert len(hass.config_entries.async_entries(DOMAIN)) == 1
     assert entry.data["refresh_token"] == "new-refresh"
     reload.assert_called_once_with(entry.entry_id)
+
+
+async def test_a_refused_refresh_with_an_expired_token_still_starts_a_custom_broker(hass):
+    """The custom broker does not use BMW's token, so its stream must not wait for a reauth."""
+    entry = _entry(
+        time.time() - 7200,
+        options={
+            OPTION_CUSTOM_MQTT_ENABLED: True,
+            OPTION_CUSTOM_MQTT_HOST: "broker.local",
+            OPTION_CUSTOM_MQTT_PORT: 1883,
+        },
+    )
+    entry.add_to_hass(hass)
+    refused = AsyncMock(
+        side_effect=CardataAuthError("Token refresh failed (400): {'error': 'invalid_request'}", status=400)
+    )
+    started = MagicMock()
+
+    with (
+        patch("custom_components.cardata.auth.refresh_tokens", refused),
+        patch.object(CardataStreamManager, "_start_client", started),
+        patch("custom_components.cardata.lifecycle.async_telematic_poll_loop", AsyncMock()),
+        patch("custom_components.cardata.device_flow.request_device_code", AsyncMock(return_value=DEVICE_DATA)),
+    ):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        assert entry.state is ConfigEntryState.LOADED
+        assert started.called
+        assert not hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+
+        await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
 
 
 async def test_a_stream_held_by_another_client_at_startup_still_loads_the_entry(hass):
