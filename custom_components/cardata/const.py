@@ -46,6 +46,7 @@ DESC_TRAVELLED_DISTANCE = "vehicle.vehicle.travelledDistance"
 DESC_CONDITION_BASED_SERVICES = "vehicle.status.conditionBasedServices"
 DESC_FAULT_MEMORY = "vehicle.electronicControlUnit.diagnosticTroubleCodes.raw"
 DESC_TRIP_HVSOC = "vehicle.trip.segment.end.drivetrain.batteryManagement.hvSoc"
+DESC_TRIP_END_TIME = "vehicle.trip.segment.end.time"
 DESC_SOC_DISPLAYED = "vehicle.powertrain.electric.battery.stateOfCharge.displayed"
 DESC_SOC_TARGET = "vehicle.powertrain.electric.battery.stateOfCharge.target"
 DESC_AVG_ELECTRIC_CONSUMPTION = "vehicle.drivetrain.avgElectricRangeConsumption"
@@ -277,7 +278,7 @@ HV_BATTERY_DESCRIPTORS = [
     # Door lock state (the vehicle card's lock indicator) and the last trip's end
     # time and odometer. Like the tyres, these come from the API, not MQTT.
     "vehicle.cabin.door.lock.status",
-    "vehicle.trip.segment.end.time",
+    DESC_TRIP_END_TIME,
     "vehicle.trip.segment.end.travelledDistance",
     # DESC_CONDITION_BASED_SERVICES is deliberately left out and read from
     # CBS_CONTAINER_DESCRIPTORS instead, see there.
