@@ -2,6 +2,7 @@
   "domain": "cardata",
   "name": "BMW Cardata",
   "after_dependencies": ["http", "lovelace"],
+  "categories": ["vehicles_transport.cars_evs"],
   "codeowners": [
     "@kvanbiesen"
   ],

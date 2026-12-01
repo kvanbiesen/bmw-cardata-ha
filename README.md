@@ -221,7 +221,7 @@ Or:
 6. Small tip, on newer cars with Idrive7, you can force the sensor creation by opening the BMW/Mini App and press lock doors; on older ones like idrive6, You have to start the car, maybe even drive it a little bit
 
 ### Reauthorization
-If BMW rejects the token (e.g. because the portal revoked it), please use the Configure > Start Device Authorization Again tool. When Home Assistant starts with a token BMW no longer accepts, the integration asks for the new authorization itself, under Settings > Devices & services.
+If BMW rejects the token (e.g. because the portal revoked it), please use the Configure > Start Device Authorization Again tool. When Home Assistant starts with a token BMW no longer accepts, the integration asks for the new authorization itself, under Settings > Devices & services. With a custom MQTT broker the entry still loads and keeps reading the stream, and the request follows after three refused refreshes, about five hours later.
 
 When BMW refuses the stream using tokens it has just issued, the integration reports that instead of asking you to reauthorize, because the credentials are clearly accepted. That usually means something else holds the one stream connection your account gets, so see the custom MQTT broker section below. If nothing else is connected, the client ID is probably missing the `cardata:streaming:read` scope, which does need a new device authorization.
 
@@ -282,6 +282,7 @@ Available configuration options:
 | `image_zoom` | `100` | Zoom the vehicle image, 50-200% |
 | `show_map` | `true` | Inline location map |
 | `map_height` | `120` | Mini map height in pixels |
+| `map_hours_to_show` | `24` | Hours of location history the mini map draws as a trail; `0` shows only the current position |
 | `show_buttons` | `true` | Quick-info tiles: location, range or fuel, motion, charging state or level, tyres (only when tyre sensors exist), and mileage |
 | `quick_tiles` | *(all six)* | Which quick-info tiles to show, in order. Available: `location`, `range`, `motion`, `charging`, `tires`, `mileage`. Omit to show all six. Use the same multi-select dropdown as `leasing_tiles`. |
 | `fuel_level_display` | `percentage` | Show fuel-level on the quick-info tile in `percentage` or `litres`. Litres uses the remaining-fuel sensor when available; otherwise the tile falls back to the default level value. |
@@ -485,6 +486,7 @@ image_crop_bottom: 0
 image_zoom: 100
 show_map: true
 map_height: 120
+map_hours_to_show: 24
 show_buttons: true
 additional_cards:
   - entity: sensor.vehicle_predicted_soc
