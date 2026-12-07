@@ -154,6 +154,12 @@ def _parse_inspection_timestamp(value: object) -> datetime | None:
     return None
 
 
+def _parse_inspection_date(value: object) -> date | None:
+    """Keep the calendar date of BMW's UTC value, including restored states."""
+    timestamp = _parse_inspection_timestamp(value)
+    return timestamp.date() if timestamp is not None else None
+
+
 class CardataSensor(CardataEntity, RestoreSensor):
     """Sensor for generic telematic data."""
 
@@ -185,20 +191,22 @@ class CardataSensor(CardataEntity, RestoreSensor):
         if descriptor in (PREDICTED_SOC_DESCRIPTOR, MAGIC_SOC_DESCRIPTOR):
             self._attr_suggested_display_precision = 1
 
-        if descriptor in (DESC_TRIP_END_TIME, DESC_INSPECTION_DATE):
+        if descriptor == DESC_TRIP_END_TIME:
             self._attr_device_class = SensorDeviceClass.TIMESTAMP
+        elif descriptor == DESC_INSPECTION_DATE:
+            self._attr_device_class = SensorDeviceClass.DATE
 
         state_class = self._determine_state_class()
         if state_class:
             self._attr_state_class = state_class
 
     @property
-    def native_value(self) -> float | int | str | datetime | None:
-        """Expose timestamps without changing coordinator data."""
+    def native_value(self) -> float | int | str | date | datetime | None:
+        """Expose dates and timestamps without changing coordinator data."""
         if self._descriptor == DESC_TRIP_END_TIME:
             return _parse_trip_timestamp(self._attr_native_value)
         if self._descriptor == DESC_INSPECTION_DATE:
-            return _parse_inspection_timestamp(self._attr_native_value)
+            return _parse_inspection_date(self._attr_native_value)
         return self._attr_native_value
 
     async def async_added_to_hass(self) -> None:
@@ -238,7 +246,7 @@ class CardataSensor(CardataEntity, RestoreSensor):
                     validated_state = restored_time.timestamp() if restored_time is not None else None
                 elif self._descriptor == DESC_INSPECTION_DATE:
                     unit = None
-                    validated_state = state_value if _parse_inspection_timestamp(state_value) else None
+                    validated_state = state_value if _parse_inspection_date(state_value) else None
                 else:
                     validated_state = validate_restored_state(state_value, unit, self._descriptor)
                 if validated_state is None:
