@@ -27,6 +27,8 @@ async def setup_platform(hass, entity_registry, device_registry):
     """Create real HA entities and restore-state/registry integration."""
     entry = MockConfigEntry(domain=DOMAIN)
     entry.add_to_hass(hass)
+    hass.config.components.add(DOMAIN)
+    hass.config.language = "en"
     platforms = []
 
     def coordinator():
@@ -47,6 +49,7 @@ async def setup_platform(hass, entity_registry, device_registry):
         platform.config_entry = entry
         platform.async_prepare()
         platforms.append(platform)
+        await platform.platform_data.async_load_translations()
         await platform.async_add_entities(entities)
         await hass.async_block_till_done()
         for entity in entities:
