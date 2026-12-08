@@ -297,6 +297,13 @@ HV_BATTERY_DESCRIPTORS = [
     "vehicle.cabin.door.lock.status",
     DESC_TRIP_END_TIME,
     "vehicle.trip.segment.end.travelledDistance",
+    # GPS location as a REST fallback for vehicles whose BMW MQTT stream never
+    # pushes location data (issue: device_tracker shows "unknown"). The coordinator
+    # already processes these descriptors from MQTT; adding them here makes the
+    # 90-minute telematic poll also serve as a fallback when streaming is silent.
+    LOCATION_LATITUDE_DESCRIPTOR,
+    LOCATION_LONGITUDE_DESCRIPTOR,
+    LOCATION_HEADING_DESCRIPTOR,
     # DESC_CONDITION_BASED_SERVICES is deliberately left out and read from
     # CBS_CONTAINER_DESCRIPTORS instead, see there.
     # Workshop fault memory (XML list of stored codes per control unit),
