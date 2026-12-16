@@ -138,6 +138,11 @@ class SOCPredictor:
 
     # Cap predicted SOC
     MAX_SOC: ClassVar[float] = 100.0
+    # The last percent is where the current tapers and the cells balance, so
+    # the energy going in says little about when the battery is full. Only a
+    # BMW reading may report 100%; anything that acts on a full battery would
+    # otherwise stop the charge early.
+    MODEL_MAX_SOC: ClassVar[float] = 99.0
 
     # Charging status values that indicate active charging
     CHARGING_ACTIVE_STATES: ClassVar[frozenset[str]] = frozenset(
@@ -694,8 +699,7 @@ class SOCPredictor:
             return
         # Near the ceiling the SOC stops keeping up with the energy going in, which
         # would read as a charge storing far less than the model says it should.
-        ceiling = session.target_soc if session.target_soc else self.MAX_SOC
-        if bmw_soc >= ceiling - self.PHASE_TAPER_MARGIN:
+        if bmw_soc >= self._ceiling(session) - self.PHASE_TAPER_MARGIN:
             return
 
         if session.phase_probe_soc is None:
@@ -861,6 +865,46 @@ class SOCPredictor:
         """Attempt to finalize a pending session with fresh BMW SOC."""
         return soc_learning.try_finalize_pending_session(self, vin, bmw_soc, soc_timestamp)
 
+    def _modelled_soc(self, vin: str, session: ChargingSession) -> tuple[float, float, float]:
+        """SOC the energy since the anchor brings the battery to, uncapped.
+
+        Returns the SOC, the energy stored and the efficiency it was worked out
+        at. The battery capacity must be positive.
+        """
+        # Get efficiency (learned or default) with charging parameters
+        phases = session.phases
+        voltage = session.last_voltage if session.last_voltage else 230.0
+        current = session.last_current if session.last_current else 16.0
+        efficiency = soc_learning.get_efficiency(
+            self._learned_efficiency,
+            vin,
+            session.charging_method,
+            phases,
+            voltage,
+            current,
+        )
+
+        # Use accumulated net energy (already has aux subtracted)
+        energy_added_kwh = session.total_energy_kwh * efficiency
+
+        # Extrapolate energy since last power reading using last known power.
+        # Provides smooth SOC updates between sparse API polls. Cap gap to
+        # MAX_ENERGY_GAP_SECONDS to match accumulate_energy(). Without the cap,
+        # long MQTT gaps inflate prediction, then "never decrease" locks in
+        # the inflated value creating visible plateaus.
+        if session.last_power_kw > 0 and session.last_energy_update is not None:
+            now_ts = time.time()
+            gap = now_ts - session.last_energy_update
+            if gap > 0:
+                capped_gap = min(gap, MAX_ENERGY_GAP_SECONDS)
+                net_power = max(session.last_power_kw - session.last_aux_kw, 0.0)
+                extra_kwh = net_power * (capped_gap / 3600.0) * efficiency
+                energy_added_kwh += extra_kwh
+
+        # Convert to SOC percentage
+        soc_added = (energy_added_kwh / session.battery_capacity_kwh) * 100.0
+        return session.anchor_soc + soc_added, energy_added_kwh, efficiency
+
     def get_predicted_soc(
         self,
         vin: str,
@@ -923,41 +967,12 @@ class SOCPredictor:
         if session.battery_capacity_kwh <= 0:
             return session.last_predicted_soc
 
-        # Get efficiency (learned or default) with charging parameters
-        phases = session.phases
-        voltage = session.last_voltage if session.last_voltage else 230.0
-        current = session.last_current if session.last_current else 16.0
-        efficiency = soc_learning.get_efficiency(
-            self._learned_efficiency,
-            vin,
-            session.charging_method,
-            phases,
-            voltage,
-            current,
-        )
+        predicted_soc, energy_added_kwh, efficiency = self._modelled_soc(vin, session)
 
-        # Use accumulated net energy (already has aux subtracted)
-        energy_added_kwh = session.total_energy_kwh * efficiency
-
-        # Extrapolate energy since last power reading using last known power.
-        # Provides smooth SOC updates between sparse API polls. Cap gap to
-        # MAX_ENERGY_GAP_SECONDS to match accumulate_energy() — without cap,
-        # long MQTT gaps inflate prediction, then "never decrease" locks in
-        # the inflated value creating visible plateaus.
-        if session.last_power_kw > 0 and session.last_energy_update is not None:
-            now_ts = time.time()
-            gap = now_ts - session.last_energy_update
-            if gap > 0:
-                capped_gap = min(gap, MAX_ENERGY_GAP_SECONDS)
-                net_power = max(session.last_power_kw - session.last_aux_kw, 0.0)
-                extra_kwh = net_power * (capped_gap / 3600.0) * efficiency
-                energy_added_kwh += extra_kwh
-
-        # Convert to SOC percentage
-        soc_added = (energy_added_kwh / session.battery_capacity_kwh) * 100.0
-        predicted_soc = session.anchor_soc + soc_added
-
-        # Apply constraints: never decrease, cap at target, then cap at 100%
+        # Apply constraints: cap what the model alone may claim, never decrease,
+        # cap at target, then cap at 100%. The model is capped before the
+        # floor so that a BMW reading of 100% stands.
+        predicted_soc = min(predicted_soc, self._model_ceiling(session))
         predicted_soc = max(predicted_soc, session.last_predicted_soc)
         if session.target_soc is not None:
             predicted_soc = min(predicted_soc, session.target_soc)
@@ -1040,13 +1055,27 @@ class SOCPredictor:
 
         The prediction is capped at the charge target, so sitting on it means the
         energy modelled since the anchor already fills the battery to where this
-        charge was meant to stop.
+        charge was meant to stop. A full charge is shown at 99% until BMW
+        reports 100%, so the energy modelled is what counts here.
         """
         session = self._sessions.get(vin)
         if session is None or not self._is_charging.get(vin, False):
             return False
-        ceiling = session.target_soc if session.target_soc else self.MAX_SOC
-        return session.last_predicted_soc >= ceiling
+        ceiling = self._ceiling(session)
+        if session.last_predicted_soc >= ceiling:
+            return True
+        # Below the hold the model cannot have reached the ceiling either.
+        if session.last_predicted_soc < self._model_ceiling(session) or session.battery_capacity_kwh <= 0:
+            return False
+        return self._modelled_soc(vin, session)[0] >= ceiling
+
+    def _ceiling(self, session: ChargingSession) -> float:
+        """Where this charge is meant to stop."""
+        return session.target_soc if session.target_soc else self.MAX_SOC
+
+    def _model_ceiling(self, session: ChargingSession) -> float:
+        """Highest SOC the energy model may report without BMW confirming it."""
+        return min(self._ceiling(session), self.MODEL_MAX_SOC)
 
     def get_charging_method(self, vin: str) -> str | None:
         """Get current charging method for vehicle.
