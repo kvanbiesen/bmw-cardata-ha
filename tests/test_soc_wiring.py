@@ -807,6 +807,89 @@ class TestChargeTargetChange:
         coordinator._soc_predictor.set_target_soc.assert_called_once_with("VIN", 100.0)
 
 
+class TestFullChargeHeldForBmw:
+    """Only a BMW reading may report a full battery; the model stops one percent short."""
+
+    def _charging(self, target, anchor=95.0):
+        predictor = SOCPredictor()
+        predictor.update_charging_status("VIN", "CHARGINGACTIVE")
+        predictor.anchor_session("VIN", anchor, 50.0, "AC", target_soc=target)
+        # Enough energy to carry the prediction well past a full battery
+        predictor._sessions["VIN"].total_energy_kwh = 10.0
+        return predictor
+
+    @pytest.mark.parametrize("target", [100.0, None])
+    def test_the_model_stops_at_99(self, target):
+        predictor = self._charging(target)
+        assert predictor.get_predicted_soc("VIN") == 99.0
+
+    def test_a_lower_target_is_still_reached(self):
+        predictor = self._charging(80.0, anchor=70.0)
+        assert predictor.get_predicted_soc("VIN") == 80.0
+
+    def test_bmw_at_100_releases_the_cap(self):
+        predictor = self._charging(100.0)
+        assert predictor.get_predicted_soc("VIN") == 99.0
+        assert predictor.get_predicted_soc("VIN", bmw_soc=100.0) == 100.0
+
+    def test_a_pushed_100_stands_against_the_model(self):
+        """The header can reach 100 while the prediction is fed a lower charging level."""
+        predictor = self._charging(100.0)
+        predictor.get_predicted_soc("VIN")
+        predictor.update_bmw_soc("VIN", 100.0)
+        predictor._sessions["VIN"].total_energy_kwh = 1.0
+        assert predictor.get_predicted_soc("VIN", bmw_soc=99.0) == 100.0
+
+    def test_an_anchor_at_100_stands(self):
+        predictor = self._charging(100.0, anchor=100.0)
+        assert predictor.get_predicted_soc("VIN") == 100.0
+
+    def test_the_held_prediction_asks_bmw_to_settle_the_charge(self):
+        predictor = self._charging(100.0)
+        assert predictor.get_predicted_soc("VIN") == 99.0
+        assert predictor.prediction_reached_ceiling("VIN")
+
+    def test_short_of_99_asks_nothing(self):
+        predictor = self._charging(100.0)
+        predictor._sessions["VIN"].total_energy_kwh = 1.0
+        assert predictor.get_predicted_soc("VIN") < 99.0
+        assert not predictor.prediction_reached_ceiling("VIN")
+
+    def test_held_at_99_short_of_full_asks_nothing(self):
+        """The poll is asked once per charge, so it waits for the model to reach 100%."""
+        predictor = self._charging(100.0, anchor=98.6)
+        predictor._sessions["VIN"].total_energy_kwh = 0.5
+        assert predictor.get_predicted_soc("VIN") == 99.0
+        assert not predictor.prediction_reached_ceiling("VIN")
+
+    def test_a_charge_from_99_asks_nothing_at_once(self):
+        predictor = self._charging(100.0, anchor=99.0)
+        predictor._sessions["VIN"].total_energy_kwh = 0.0
+        assert predictor.get_predicted_soc("VIN") == 99.0
+        assert not predictor.prediction_reached_ceiling("VIN")
+
+    def test_a_plugin_hybrid_synced_down_asks_nothing(self):
+        """The header pulling the prediction back down undoes the energy that reached full."""
+        predictor = self._charging(100.0)
+        predictor.set_vehicle_is_phev("VIN", True)
+        predictor.get_predicted_soc("VIN")
+        assert predictor.prediction_reached_ceiling("VIN")
+        predictor.update_bmw_soc("VIN", 90.0)
+        assert not predictor.prediction_reached_ceiling("VIN")
+
+    def test_bmw_at_100_asks_bmw_to_settle_the_charge(self):
+        predictor = self._charging(100.0)
+        predictor.update_bmw_soc("VIN", 100.0)
+        assert predictor.prediction_reached_ceiling("VIN")
+
+    def test_bmw_at_100_after_the_charge_is_shown(self):
+        predictor = self._charging(100.0)
+        predictor.get_predicted_soc("VIN")
+        predictor.update_charging_status("VIN", "NOCHARGING")
+        predictor.update_bmw_soc("VIN", 100.0)
+        assert predictor.get_predicted_soc("VIN") == 100.0
+
+
 class TestMileageUnit:
     """The driving predictions work in km whatever unit the odometer is stored in."""
 

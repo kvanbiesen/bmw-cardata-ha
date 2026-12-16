@@ -327,8 +327,8 @@ def charge_should_have_ended(
     some vehicles never, so a finished charge can leave the prediction climbing
     on modelled power until the next scheduled poll, which may be hours away.
     Two independent signs are worth an API call to settle: BMW's own estimate of
-    the time left has run out, or the prediction has reached the target and has
-    nothing left to add.
+    the time left has run out, or the prediction or the energy modelled behind it
+    has reached the target and has nothing left to add.
     """
     return _charge_estimate_expired(vehicle_state) or soc_predictor.prediction_reached_ceiling(vin)
 
