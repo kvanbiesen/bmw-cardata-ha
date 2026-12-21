@@ -90,7 +90,7 @@ async def test_existing_entity_shows_timestamp_without_changing_identity(hass, s
     assert state.attributes["device_class"] == "timestamp"
     assert "unit_of_measurement" not in state.attributes
     assert "state_class" not in state.attributes
-    assert state.attributes["friendly_name"] == (custom_name or "i4 Trip Last trip time")
+    assert state.attributes["friendly_name"] == f"i4 {custom_name or 'Trip Last trip time'}"
     assert coordinator.get_state(VIN, DESC_TRIP_END_TIME).value == raw
 
 
