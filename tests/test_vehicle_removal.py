@@ -29,7 +29,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from homeassistant.helpers import device_registry as dr
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.cardata import async_remove_config_entry_device
 from custom_components.cardata import sensor as sensor_platform

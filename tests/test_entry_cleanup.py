@@ -25,7 +25,7 @@
 
 """Tests for what an entry leaves behind once it is gone."""
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.cardata import async_remove_entry
 from custom_components.cardata.const import DOMAIN

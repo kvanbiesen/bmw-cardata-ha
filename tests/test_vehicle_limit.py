@@ -28,7 +28,7 @@
 import logging
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.cardata.const import ALLOWED_VINS_KEY, DOMAIN
 from custom_components.cardata.coordinator import CardataCoordinator
