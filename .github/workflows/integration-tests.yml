@@ -32,8 +32,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           # pytest-homeassistant is the official successor to
-          # pytest-homeassistant-custom-component. It pins an exact HA release
-          # so all transitive dependencies (habluetooth etc.) are consistent.
+          # pytest-homeassistant-custom-component.
           python -m pip install --upgrade "pytest-homeassistant" paho-mqtt
           python -m pip install --upgrade "pytest>=8.3" "pluggy>=1.5"
 

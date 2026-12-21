@@ -30,6 +30,17 @@ import pytest
 pytest_plugins = "pytest_homeassistant"
 
 
+@pytest.fixture(scope="session", autouse=True)
+def mock_bluetooth_adapters():
+    """No-op: this integration does not use Bluetooth.
+
+    The pytest-homeassistant fixture patches habluetooth.util.recover_adapter,
+    which does not exist in any released habluetooth build. Overriding it here
+    keeps tests green until habluetooth ships that attribute.
+    """
+    yield
+
+
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations):
     """Enable loading this custom integration in all tests."""
