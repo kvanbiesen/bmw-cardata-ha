@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -64,6 +64,7 @@ from .condition_based_services import (
 from .const import (
     CHARGING_ENERGY_DESCRIPTOR,
     DESC_FAULT_MEMORY,
+    DESC_INSPECTION_DATE,
     DESC_SOC_DISPLAYED,
     DESC_SOC_HEADER,
     DESC_TRAVELLED_DISTANCE,
@@ -132,6 +133,33 @@ def _parse_trip_timestamp(value: object) -> datetime | None:
     return parsed.astimezone(UTC) if parsed.utcoffset() is not None else None
 
 
+def _parse_inspection_timestamp(value: object) -> datetime | None:
+    """Convert BMW's UTC date and restored states to a timestamp."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.combine(date.fromisoformat(value), datetime.min.time(), tzinfo=UTC)
+    except ValueError:
+        pass
+    try:
+        parsed = datetime.fromisoformat(value)
+        return parsed.astimezone(UTC) if parsed.utcoffset() is not None else None
+    except ValueError:
+        pass
+    for fmt in ("%d.%m.%Y %H:%M:%S UTC", "%d.%m.%Y %H:%M UTC", "%m/%d/%Y %H:%M UTC"):
+        try:
+            return datetime.strptime(value, fmt).replace(tzinfo=UTC)
+        except ValueError:
+            continue
+    return None
+
+
+def _parse_inspection_date(value: object) -> date | None:
+    """Keep the calendar date of BMW's UTC value, including restored states."""
+    timestamp = _parse_inspection_timestamp(value)
+    return timestamp.date() if timestamp is not None else None
+
+
 class CardataSensor(CardataEntity, RestoreSensor):
     """Sensor for generic telematic data."""
 
@@ -165,16 +193,20 @@ class CardataSensor(CardataEntity, RestoreSensor):
 
         if descriptor == DESC_TRIP_END_TIME:
             self._attr_device_class = SensorDeviceClass.TIMESTAMP
+        elif descriptor == DESC_INSPECTION_DATE:
+            self._attr_device_class = SensorDeviceClass.DATE
 
         state_class = self._determine_state_class()
         if state_class:
             self._attr_state_class = state_class
 
     @property
-    def native_value(self) -> float | int | str | datetime | None:
-        """Expose the last-trip time without changing coordinator data."""
+    def native_value(self) -> float | int | str | date | datetime | None:
+        """Expose dates and timestamps without changing coordinator data."""
         if self._descriptor == DESC_TRIP_END_TIME:
             return _parse_trip_timestamp(self._attr_native_value)
+        if self._descriptor == DESC_INSPECTION_DATE:
+            return _parse_inspection_date(self._attr_native_value)
         return self._attr_native_value
 
     async def async_added_to_hass(self) -> None:
@@ -212,6 +244,9 @@ class CardataSensor(CardataEntity, RestoreSensor):
                     unit = None
                     restored_time = _parse_trip_timestamp(state_value)
                     validated_state = restored_time.timestamp() if restored_time is not None else None
+                elif self._descriptor == DESC_INSPECTION_DATE:
+                    unit = None
+                    validated_state = state_value if _parse_inspection_date(state_value) else None
                 else:
                     validated_state = validate_restored_state(state_value, unit, self._descriptor)
                 if validated_state is None:
@@ -320,7 +355,9 @@ class CardataSensor(CardataEntity, RestoreSensor):
 
         original_unit = state.unit
         normalized_unit = (
-            None if self._descriptor == DESC_TRIP_END_TIME else map_unit_to_ha(state.unit, self._descriptor)
+            None
+            if self._descriptor in (DESC_TRIP_END_TIME, DESC_INSPECTION_DATE)
+            else map_unit_to_ha(state.unit, self._descriptor)
         )
         converted_value = convert_value_for_unit(state.value, original_unit, normalized_unit)
         # SMART FILTERING: Check if sensor's current state differs from new value
