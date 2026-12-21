@@ -292,9 +292,13 @@ HV_BATTERY_DESCRIPTORS = [
     "vehicle.chassis.axle.row2.wheel.left.tire.pressureTarget",
     "vehicle.chassis.axle.row2.wheel.right.tire.pressure",
     "vehicle.chassis.axle.row2.wheel.right.tire.pressureTarget",
-    # Door lock state (the vehicle card's lock indicator) and the last trip's end
-    # time and odometer. Like the tyres, these come from the API, not MQTT.
+    # Door lock state (the vehicle card's lock indicator), alarm arming state,
+    # and the last trip's end time and odometer. Like the tyres, these come from
+    # the API, not MQTT — without them BMW only streams the initial "unarmed"
+    # state on connect and never pushes updates when the alarm arms.
     "vehicle.cabin.door.lock.status",
+    "vehicle.vehicle.antiTheftAlarmSystem.alarm.armStatus",
+    "vehicle.vehicle.antiTheftAlarmSystem.alarm.isOn",
     DESC_TRIP_END_TIME,
     "vehicle.trip.segment.end.travelledDistance",
     # GPS location as a REST fallback for vehicles whose BMW MQTT stream never
