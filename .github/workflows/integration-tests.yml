@@ -33,7 +33,12 @@ jobs:
           python -m pip install --upgrade pip
           # pytest-homeassistant is the official successor to
           # pytest-homeassistant-custom-component.
-          python -m pip install --upgrade "pytest-homeassistant" paho-mqtt
+          # Pin <2026.12: the 2026.12 build imports httpx before homeassistant's
+          # alias_httpx() runs (httpx2 aliasing bug), and also patches
+          # habluetooth.util.recover_adapter which no released habluetooth has.
+          # The conftest mock_bluetooth_adapters override handles the second
+          # issue should it appear in a future pinned version.
+          python -m pip install --upgrade "pytest-homeassistant<2026.12" paho-mqtt
           python -m pip install --upgrade "pytest>=8.3" "pluggy>=1.5"
 
       # Named individually rather than running the whole directory: the stream
