@@ -30,12 +30,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import aiohttp
 
-from .const import CHARGE_END_POLL_COOLDOWN_SECONDS, PHASE_POLL_COOLDOWN_SECONDS
+from .const import CHARGE_END_POLL_COOLDOWN_SECONDS, DOMAIN, HTTP_TIMEOUT, PHASE_POLL_COOLDOWN_SECONDS
 from .container import CardataContainerManager
 from .coordinator import CardataCoordinator
 from .pending_manager import PendingManager
@@ -263,7 +264,7 @@ class CardataRuntimeData:
         self._consecutive_session_failures += 1
         return self._consecutive_session_failures >= self._SESSION_FAILURE_THRESHOLD
 
-    async def async_recreate_session(self) -> bool:
+    async def async_recreate_session(self, entry_id: str) -> bool:
         """Recreate the aiohttp session if unhealthy.
 
         Returns True if session was recreated, False otherwise.
@@ -276,6 +277,9 @@ class CardataRuntimeData:
             self._consecutive_session_failures,
         )
 
+        # Before the swap: cancelled here, the entry still holds the session
+        # the refresh is using, and the unload closes it.
+        await async_settle_token_refresh(entry_id)
         old_session = self.session
 
         # Create and assign new session BEFORE closing the old one.
@@ -299,6 +303,58 @@ class CardataRuntimeData:
 
         _LOGGER.info("Successfully recreated aiohttp session")
         return True
+
+
+# Token refreshes under way, by entry id. Each one replaces the refresh token,
+# so it runs in a task of its own that does not end with whoever asked for it.
+_token_refreshes: dict[str, asyncio.Task[None]] = {}
+
+
+async def async_run_token_refresh(
+    hass: HomeAssistant,
+    entry_id: str,
+    refresh: Callable[[], Coroutine[Any, Any, None]],
+) -> None:
+    """Run a token refresh, or join the one under way for this entry.
+
+    Cancelling the caller leaves the refresh running. A refresh that was
+    given up raises TimeoutError, like one BMW did not answer.
+    """
+    task = _token_refreshes.get(entry_id)
+    if task is None or task.done():
+        # Not one Home Assistant tracks: its start would wait for a slow BMW
+        task = hass.loop.create_task(refresh(), name=f"{DOMAIN}_token_refresh_{entry_id}")
+        _token_refreshes[entry_id] = task
+
+        def _finished(finished: asyncio.Task[None]) -> None:
+            if _token_refreshes.get(entry_id) is finished:
+                del _token_refreshes[entry_id]
+            # Also marks the error as seen when nobody waits for it any more.
+            if not finished.cancelled() and (err := finished.exception()):
+                _LOGGER.debug("Token refresh for entry %s failed: %s", entry_id, err)
+
+        task.add_done_callback(_finished)
+
+    await asyncio.wait([task])
+    if task.cancelled():
+        raise TimeoutError("Token refresh given up")
+    task.result()
+
+
+async def async_settle_token_refresh(entry_id: str) -> None:
+    """Let a token refresh under way store its tokens before it loses its session.
+
+    The wait covers the request in progress, not every retry: a stop or a
+    reload must not hang for as long as BMW is down.
+    """
+    task = _token_refreshes.get(entry_id)
+    if task is None:
+        return
+    _, pending = await asyncio.wait([task], timeout=HTTP_TIMEOUT)
+    if pending:
+        _LOGGER.warning("Token refresh for entry %s got no answer from BMW; giving it up", entry_id)
+        task.cancel()
+        await asyncio.wait([task])
 
 
 # Per-entry lock registry to ensure consistent locking across setup and runtime

@@ -51,7 +51,7 @@ from .const import (
 )
 from .container import CardataContainerManager
 from .device_flow import CardataAuthError, refresh_tokens
-from .runtime import CardataRuntimeData, async_update_entry_data
+from .runtime import CardataRuntimeData, async_run_token_refresh, async_update_entry_data
 from .stream import CardataStreamManager
 
 _LOGGER = logging.getLogger(__name__)
@@ -193,7 +193,8 @@ async def refresh_tokens_for_entry(
                 if not expired:
                     _LOGGER.debug("Token does not need a refresh yet; skipping (valid for %s seconds)", seconds_left)
                     return
-            await _do_token_refresh(entry, session, manager, container_manager, hass)
+            # The session may have been replaced while this waited for the lock
+            await _do_token_refresh(entry, runtime.session, manager, container_manager, hass)
         finally:
             lock.release()
     else:
@@ -203,6 +204,24 @@ async def refresh_tokens_for_entry(
 
 
 async def _do_token_refresh(
+    entry: ConfigEntry,
+    session: aiohttp.ClientSession,
+    manager: CardataStreamManager,
+    container_manager: CardataContainerManager | None,
+    hass: HomeAssistant,
+) -> None:
+    """Refresh the tokens in a task that outlives the caller."""
+    # The stop or the unload only waits for a refresh that had already started
+    if hass.is_stopping or manager._shut_down:
+        raise TimeoutError("Token refresh not started: shutting down")
+    await async_run_token_refresh(
+        hass,
+        entry.entry_id,
+        lambda: _refresh_and_store(entry, session, manager, container_manager, hass),
+    )
+
+
+async def _refresh_and_store(
     entry: ConfigEntry,
     session: aiohttp.ClientSession,
     manager: CardataStreamManager,
@@ -235,6 +254,10 @@ async def _do_token_refresh(
     new_access_token = token_data.get("access_token")
     if not new_access_token:
         raise CardataAuthError("Token refresh response did not include access_token")
+
+    if entry.data.get("refresh_token") != refresh_token:
+        _LOGGER.debug("Entry %s was authorized again during the refresh; keeping those tokens", entry.entry_id)
+        return
 
     token_updates = {
         "access_token": new_access_token,
@@ -797,14 +820,14 @@ async def async_token_refresh_loop(hass: HomeAssistant, entry_id: str) -> None:
                 # But track for session health
                 runtime = hass.data.get(DOMAIN, {}).get(entry_id)
                 if runtime and runtime.record_session_failure():
-                    await runtime.async_recreate_session()
+                    await runtime.async_recreate_session(entry_id)
 
             except aiohttp.ClientError as err:
                 _LOGGER.warning("Token refresh network error: %s", err)
                 # Network errors may indicate unhealthy session
                 runtime = hass.data.get(DOMAIN, {}).get(entry_id)
                 if runtime and runtime.record_session_failure():
-                    await runtime.async_recreate_session()
+                    await runtime.async_recreate_session(entry_id)
 
             except Exception as err:
                 _LOGGER.exception("Token refresh crashed with unexpected error: %s", err)

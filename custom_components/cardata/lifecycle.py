@@ -92,7 +92,12 @@ from .debug import set_debug_enabled
 from .device_flow import CardataAuthError
 from .frontend_cards import async_setup_frontend_cards, async_unload_frontend_cards_if_last_entry
 from .metadata import async_restore_vehicle_images, async_restore_vehicle_metadata
-from .runtime import CardataRuntimeData, async_update_entry_data, cleanup_entry_lock
+from .runtime import (
+    CardataRuntimeData,
+    async_settle_token_refresh,
+    async_update_entry_data,
+    cleanup_entry_lock,
+)
 from .services import async_register_services, async_unregister_services
 from .stream import CardataStreamManager
 from .telematics import async_telematic_poll_loop
@@ -428,6 +433,12 @@ async def async_setup_cardata(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # Set a flag that we'll clear after bootstrap completes
         manager._bootstrap_in_progress = True
 
+        # Home Assistant does not wait for tasks already running when it stops.
+        async def _async_settle_refresh_on_stop(_event: Event) -> None:
+            await async_settle_token_refresh(entry.entry_id)
+
+        entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _async_settle_refresh_on_stop))
+
         # Attempt initial token refresh
         refreshed_token = False
         try:
@@ -682,6 +693,7 @@ async def async_setup_cardata(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # Cleanup on any failure path
         if not setup_succeeded:
             await _async_cleanup_on_failure(hass, entry, refresh_task)
+            await async_settle_token_refresh(entry.entry_id)
             if session and not session.closed:
                 await session.close()
 
@@ -797,6 +809,7 @@ async def async_unload_cardata(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if task:
             await _cancel_task_with_timeout(task, name)
 
+    await async_settle_token_refresh(entry.entry_id)
     try:
         await data.session.close()
     except Exception as err:
