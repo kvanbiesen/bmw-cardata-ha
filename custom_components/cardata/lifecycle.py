@@ -100,6 +100,7 @@ from .runtime import (
     async_update_entry_data,
     async_watch_for_stop,
     cleanup_entry_lock,
+    is_stopping,
 )
 from .services import async_register_services, async_unregister_services
 from .stream import CardataStreamManager
@@ -182,6 +183,10 @@ async def async_setup_cardata(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up CarData from a config entry."""
     domain_data = hass.data.setdefault(DOMAIN, {})
     async_watch_for_stop(hass)
+
+    # The unload of a reload that was cancelled ran to its end first
+    if (caller := asyncio.current_task()) and caller.cancelling():
+        raise asyncio.CancelledError
 
     _LOGGER.debug("Setting up Bmw Cardata Streamline entry %s", entry.entry_id)
 
@@ -774,7 +779,28 @@ async def _cancel_task_with_timeout(task: asyncio.Task, name: str, timeout: floa
 
 
 async def async_unload_cardata(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload a config entry."""
+    """Unload a config entry, to the end even when the caller is cancelled.
+
+    Home Assistant cannot recover an entry whose unload was cut short, only a
+    restart does. The setup that would follow looks for the cancellation. A stop
+    does not wait.
+    """
+    unload = hass.loop.create_task(_async_unload(hass, entry), name=f"{DOMAIN}_unload_{entry.entry_id}")
+    noticed = False
+    while not unload.done():
+        try:
+            await asyncio.wait([unload])
+        except asyncio.CancelledError:
+            if is_stopping(hass):
+                raise
+            if not noticed:
+                noticed = True
+                _LOGGER.debug("Unload of entry %s was cancelled; finishing it first", entry.entry_id)
+    return unload.result()
+
+
+async def _async_unload(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Take down what the setup of an entry started."""
     domain_data = hass.data.get(DOMAIN)
     if not domain_data or entry.entry_id not in domain_data:
         # Still clean up the lock even if no runtime data
