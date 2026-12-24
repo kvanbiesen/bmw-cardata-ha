@@ -88,7 +88,7 @@ def bmw():
         yield cloud
 
 
-def _entry(hass) -> MockConfigEntry:
+def _entry(hass, **data) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=DOMAIN,
         unique_id=CLIENT_ID,
@@ -104,6 +104,7 @@ def _entry(hass) -> MockConfigEntry:
             "allowed_vins": [],
             "hv_container_id": "c1",
             "hv_descriptor_signature": CardataContainerManager.compute_signature(HV_BATTERY_DESCRIPTORS),
+            **data,
         },
     )
     entry.add_to_hass(hass)
@@ -127,6 +128,18 @@ async def test_a_reload_keeps_the_token(hass, bmw):
     assert await hass.config_entries.async_reload(entry.entry_id)
 
     assert entry.state is ConfigEntryState.LOADED
+    assert entry.data["refresh_token"] == bmw.live
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.parametrize(("age", "refreshes"), [(5 * 60, 0), (15 * 60, 1)])
+async def test_a_setup_keeps_a_token_that_is_new(hass, bmw, age, refreshes):
+    """The refresh loop only looks at it after 45 minutes, so it has to last that long."""
+    entry = _entry(hass, received_at=time.time() - age)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+
+    assert bmw.calls == refreshes
     assert entry.data["refresh_token"] == bmw.live
     await hass.config_entries.async_unload(entry.entry_id)
 

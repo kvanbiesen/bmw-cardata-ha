@@ -43,6 +43,7 @@ from homeassistant.helpers.storage import Store
 
 from . import stream_reconnect
 from .auth import (
+    TOKEN_EXPIRY_BUFFER_SECONDS,
     async_ensure_container_for_entry,
     async_token_refresh_loop,
     container_signature_outdated,
@@ -57,6 +58,7 @@ from .const import (
     DEBUG_LOG,
     DEFAULT_CUSTOM_MQTT_PORT,
     DEFAULT_CUSTOM_MQTT_TOPIC_PREFIX,
+    DEFAULT_REFRESH_INTERVAL,
     DEFAULT_STREAM_HOST,
     DEFAULT_STREAM_PORT,
     DEFAULT_TRIP_POLL_COOLDOWN_MINUTES,
@@ -441,11 +443,14 @@ async def async_setup_cardata(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _async_settle_refresh_on_stop))
 
-        # Attempt initial token refresh
-        refreshed_token = False
+        # Attempt initial token refresh, unless the stored token is new enough
+        # to last until the refresh loop has its first turn. An automation that
+        # keeps reloading the entry would take a new one from BMW every time.
+        refreshed_token = not is_token_expired(entry, DEFAULT_REFRESH_INTERVAL + TOKEN_EXPIRY_BUFFER_SECONDS)[0]
         try:
-            await refresh_tokens_for_entry(entry, session, manager, container_manager)
-            refreshed_token = True
+            if not refreshed_token:
+                await refresh_tokens_for_entry(entry, session, manager, container_manager)
+                refreshed_token = True
         except CardataAuthError as err:
             # BMW refused the refresh. While the stored token is still valid the
             # entry runs on it, and a later refusal reaches the runtime's own
