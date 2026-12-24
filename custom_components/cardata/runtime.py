@@ -35,6 +35,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import aiohttp
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import callback
 
 from .const import CHARGE_END_POLL_COOLDOWN_SECONDS, DOMAIN, HTTP_TIMEOUT, PHASE_POLL_COOLDOWN_SECONDS
 from .container import CardataContainerManager
@@ -50,7 +52,7 @@ from .utils import redact_vin
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import Event, HomeAssistant
     from homeassistant.helpers.storage import Store
 
 _LOGGER = logging.getLogger(__name__)
@@ -303,6 +305,32 @@ class CardataRuntimeData:
 
         _LOGGER.info("Successfully recreated aiohttp session")
         return True
+
+
+# In hass.data once an entry was set up, and True from the stop on
+_STOPPING = f"{DOMAIN}_stopping"
+
+
+def async_watch_for_stop(hass: HomeAssistant) -> None:
+    """Remember that Home Assistant was told to stop.
+
+    Its state does not say so to the end: after the last write to disk it is
+    the same as before the start.
+    """
+    if _STOPPING in hass.data:
+        return
+    hass.data[_STOPPING] = hass.is_stopping
+
+    @callback
+    def _stopping(_event: Event) -> None:
+        hass.data[_STOPPING] = True
+
+    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _stopping)
+
+
+def is_stopping(hass: HomeAssistant) -> bool:
+    """Return whether Home Assistant is on its way down, to the very end."""
+    return hass.is_stopping or hass.data.get(_STOPPING, False)
 
 
 # Token refreshes under way, by entry id. Each one replaces the refresh token,

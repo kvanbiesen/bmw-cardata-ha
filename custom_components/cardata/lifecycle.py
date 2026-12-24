@@ -96,6 +96,7 @@ from .runtime import (
     CardataRuntimeData,
     async_settle_token_refresh,
     async_update_entry_data,
+    async_watch_for_stop,
     cleanup_entry_lock,
 )
 from .services import async_register_services, async_unregister_services
@@ -178,6 +179,7 @@ def _make_options_listener(initial_options: dict):
 async def async_setup_cardata(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up CarData from a config entry."""
     domain_data = hass.data.setdefault(DOMAIN, {})
+    async_watch_for_stop(hass)
 
     _LOGGER.debug("Setting up Bmw Cardata Streamline entry %s", entry.entry_id)
 

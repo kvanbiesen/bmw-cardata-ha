@@ -265,6 +265,7 @@ def _install_homeassistant_stubs() -> None:
     device_registry.DeviceInfo = dict
     storage.Store = Store
     dt.parse_datetime = parse_datetime
+    const.EVENT_HOMEASSISTANT_STOP = "homeassistant_stop"
     const.UnitOfLength = UnitOfLength
     unit_conversion.DistanceConverter = DistanceConverter
     util.dt = dt

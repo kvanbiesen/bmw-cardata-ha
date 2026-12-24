@@ -34,7 +34,8 @@ from unittest.mock import AsyncMock, patch
 import aiohttp
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.const import EVENT_HOMEASSISTANT_CLOSE, EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import CoreState
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.cardata import auth, runtime
@@ -269,6 +270,33 @@ async def test_a_refresh_asked_for_during_a_stop_does_not_hold_it_up(hass, bmw):
 
     assert isinstance(results[0], TimeoutError)
     assert bmw.calls == calls
+
+
+async def test_no_refresh_starts_after_the_last_write_to_disk(hass, bmw):
+    """The new refresh token would be gone with Home Assistant."""
+    entry = _entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    calls = bmw.calls
+    results = []
+
+    async def refresh(_event):
+        results.extend(await asyncio.gather(async_manual_refresh_tokens(hass, entry), return_exceptions=True))
+
+    hass.bus.async_listen(EVENT_HOMEASSISTANT_CLOSE, refresh)
+    await hass.async_stop(force=True)
+
+    assert isinstance(results[0], TimeoutError)
+    assert bmw.calls == calls
+
+
+async def test_a_first_setup_during_a_stop_knows_about_it(hass):
+    """The stop event has come and gone by then."""
+    hass.set_state(CoreState.stopping)
+    runtime.async_watch_for_stop(hass)
+
+    hass.set_state(CoreState.not_running)
+
+    assert runtime.is_stopping(hass)
 
 
 async def test_an_unload_while_the_session_is_replaced_leaves_none_open(hass, bmw):

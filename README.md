@@ -223,7 +223,7 @@ Or:
 ### Reauthorization
 If BMW rejects the token (e.g. because the portal revoked it), please use the Configure > Start Device Authorization Again tool. When Home Assistant starts with a token BMW no longer accepts, the integration asks for the new authorization itself, under Settings > Devices & services. With a custom MQTT broker the entry still loads and keeps reading the stream, and the request follows after three refused refreshes, about five hours later.
 
-BMW replaces the refresh token at every refresh. When Home Assistant stops or the integration reloads during one, it waits for the new token to be stored, for up to 30 seconds if BMW does not answer.
+BMW replaces the refresh token at every refresh. When Home Assistant stops or the integration reloads during one, it waits for the new token to be stored, for up to 30 seconds if BMW does not answer. Once Home Assistant is stopping, no new refresh starts.
 
 When BMW refuses the stream using tokens it has just issued, the integration reports that instead of asking you to reauthorize, because the credentials are clearly accepted. That usually means something else holds the one stream connection your account gets, so see the custom MQTT broker section below. If nothing else is connected, the client ID is probably missing the `cardata:streaming:read` scope, which does need a new device authorization.
 

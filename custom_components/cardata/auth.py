@@ -51,7 +51,7 @@ from .const import (
 )
 from .container import CardataContainerManager
 from .device_flow import CardataAuthError, refresh_tokens
-from .runtime import CardataRuntimeData, async_run_token_refresh, async_update_entry_data
+from .runtime import CardataRuntimeData, async_run_token_refresh, async_update_entry_data, is_stopping
 from .stream import CardataStreamManager
 
 _LOGGER = logging.getLogger(__name__)
@@ -212,7 +212,7 @@ async def _do_token_refresh(
 ) -> None:
     """Refresh the tokens in a task that outlives the caller."""
     # The stop or the unload only waits for a refresh that had already started
-    if hass.is_stopping or manager._shut_down:
+    if is_stopping(hass) or manager._shut_down:
         raise TimeoutError("Token refresh not started: shutting down")
     await async_run_token_refresh(
         hass,
