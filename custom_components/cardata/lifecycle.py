@@ -43,6 +43,7 @@ from homeassistant.helpers.storage import Store
 
 from . import stream_reconnect
 from .auth import (
+    TOKEN_EXPIRY_BUFFER_SECONDS,
     async_ensure_container_for_entry,
     async_token_refresh_loop,
     container_signature_outdated,
@@ -57,6 +58,7 @@ from .const import (
     DEBUG_LOG,
     DEFAULT_CUSTOM_MQTT_PORT,
     DEFAULT_CUSTOM_MQTT_TOPIC_PREFIX,
+    DEFAULT_REFRESH_INTERVAL,
     DEFAULT_STREAM_HOST,
     DEFAULT_STREAM_PORT,
     DEFAULT_TRIP_POLL_COOLDOWN_MINUTES,
@@ -96,7 +98,9 @@ from .runtime import (
     CardataRuntimeData,
     async_settle_token_refresh,
     async_update_entry_data,
+    async_watch_for_stop,
     cleanup_entry_lock,
+    is_stopping,
 )
 from .services import async_register_services, async_unregister_services
 from .stream import CardataStreamManager
@@ -178,6 +182,11 @@ def _make_options_listener(initial_options: dict):
 async def async_setup_cardata(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up CarData from a config entry."""
     domain_data = hass.data.setdefault(DOMAIN, {})
+    async_watch_for_stop(hass)
+
+    # The unload of a reload that was cancelled ran to its end first
+    if (caller := asyncio.current_task()) and caller.cancelling():
+        raise asyncio.CancelledError
 
     _LOGGER.debug("Setting up Bmw Cardata Streamline entry %s", entry.entry_id)
 
@@ -439,11 +448,14 @@ async def async_setup_cardata(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _async_settle_refresh_on_stop))
 
-        # Attempt initial token refresh
-        refreshed_token = False
+        # Attempt initial token refresh, unless the stored token is new enough
+        # to last until the refresh loop has its first turn. An automation that
+        # keeps reloading the entry would take a new one from BMW every time.
+        refreshed_token = not is_token_expired(entry, DEFAULT_REFRESH_INTERVAL + TOKEN_EXPIRY_BUFFER_SECONDS)[0]
         try:
-            await refresh_tokens_for_entry(entry, session, manager, container_manager)
-            refreshed_token = True
+            if not refreshed_token:
+                await refresh_tokens_for_entry(entry, session, manager, container_manager)
+                refreshed_token = True
         except CardataAuthError as err:
             # BMW refused the refresh. While the stored token is still valid the
             # entry runs on it, and a later refusal reaches the runtime's own
@@ -767,7 +779,28 @@ async def _cancel_task_with_timeout(task: asyncio.Task, name: str, timeout: floa
 
 
 async def async_unload_cardata(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload a config entry."""
+    """Unload a config entry, to the end even when the caller is cancelled.
+
+    Home Assistant cannot recover an entry whose unload was cut short, only a
+    restart does. The setup that would follow looks for the cancellation. A stop
+    does not wait.
+    """
+    unload = hass.loop.create_task(_async_unload(hass, entry), name=f"{DOMAIN}_unload_{entry.entry_id}")
+    noticed = False
+    while not unload.done():
+        try:
+            await asyncio.wait([unload])
+        except asyncio.CancelledError:
+            if is_stopping(hass):
+                raise
+            if not noticed:
+                noticed = True
+                _LOGGER.debug("Unload of entry %s was cancelled; finishing it first", entry.entry_id)
+    return unload.result()
+
+
+async def _async_unload(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Take down what the setup of an entry started."""
     domain_data = hass.data.get(DOMAIN)
     if not domain_data or entry.entry_id not in domain_data:
         # Still clean up the lock even if no runtime data
