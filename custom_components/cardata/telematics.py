@@ -64,7 +64,14 @@ from .const import (
 from .container import CardataContainerError, CardataContainerManager
 from .http_retry import async_request_with_retry
 from .runtime import CardataRuntimeData, async_update_entry_data
-from .utils import is_valid_vin, redact_sensitive_data, redact_vin, redact_vin_in_text, redact_vin_payload
+from .utils import (
+    is_valid_vin,
+    redact_location_in_text,
+    redact_sensitive_data,
+    redact_vin,
+    redact_vin_in_text,
+    redact_vin_payload,
+)
 
 if TYPE_CHECKING:
     from .coordinator import CardataCoordinator
@@ -380,12 +387,16 @@ async def async_perform_telematic_fetch(
                 )
                 continue
 
-            ok, payload = try_parse_json(response.text)
-            if not ok:
-                payload = response.text
-            safe_payload = redact_vin_payload(payload)
-
-            _LOGGER.debug("Cardata telematic data for %s (container %s): %s", redacted_vin, cid, safe_payload)
+            if _LOGGER.isEnabledFor(logging.DEBUG):
+                text = redact_location_in_text(response.text)
+                ok, payload = try_parse_json(text)
+                _LOGGER.debug(
+                    "Cardata telematic data for %s (container %s): %s",
+                    redacted_vin,
+                    cid,
+                    redact_vin_payload(payload if ok else text),
+                )
+            _, payload = try_parse_json(response.text)
             telematic_payload = extract_telematic_payload(payload)
 
             if isinstance(telematic_payload, dict):

@@ -26,17 +26,20 @@
 """Tests for the GPS feed that motion detection runs on."""
 
 import asyncio
+import json
+import logging
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.cardata import binary_sensor as binary_sensor_platform
+from custom_components.cardata import binary_sensor as binary_sensor_platform, telematics
 from custom_components.cardata.const import DOMAIN, LOCATION_LATITUDE_DESCRIPTOR, LOCATION_LONGITUDE_DESCRIPTOR
 from custom_components.cardata.coordinator import CardataCoordinator
 from custom_components.cardata.coordinator_housekeeping import async_cleanup_old_descriptors
 from custom_components.cardata.geo_utils import coordinates_paired, is_older_fix
+from custom_components.cardata.http_retry import HttpResponse
 
 VIN = "WBA00000000000001"
 
@@ -221,3 +224,32 @@ async def test_a_fix_seen_before_the_platform_loads_still_gets_its_is_moving_sen
 
     assert len(added) == 1
     await coordinator.async_stop_watchdog()
+
+
+def test_a_poll_does_not_log_the_position(caplog):
+    data = _fix(52.4012, -13.3034, "2026-11-21T09:00:00Z")["data"]
+    data["vehicle.drivetrain.batteryManagement.header"] = {"value": "80"}
+    text = json.dumps({"telematicData": data})
+    entry = SimpleNamespace(entry_id="entry", data={"access_token": "token", "hv_container_id": "hv-1"})
+    runtime = MagicMock()
+    runtime.coordinator.async_handle_message = AsyncMock()
+    caplog.set_level(logging.DEBUG, logger="custom_components.cardata")
+    with (
+        patch("custom_components.cardata.auth.async_ensure_valid_token", AsyncMock(return_value=True)),
+        patch.object(
+            telematics,
+            "async_request_with_retry",
+            AsyncMock(return_value=(HttpResponse(status=200, text=text, headers={}), None)),
+        ),
+        patch.object(telematics, "async_store_poll_times", AsyncMock()),
+        patch.object(telematics, "async_dispatcher_send"),
+    ):
+        result = asyncio.run(telematics.async_perform_telematic_fetch(MagicMock(), entry, runtime, vin_override=VIN))
+
+    assert result.status is True
+    message = runtime.coordinator.async_handle_message.await_args.args[0]
+    assert message["data"][LOCATION_LATITUDE_DESCRIPTOR]["value"] == "52.4012"
+    assert "Cardata telematic data for" in caplog.text
+    assert "52.4012" not in caplog.text and "13.3034" not in caplog.text
+    assert VIN not in caplog.text
+    assert "vehicle.drivetrain.batteryManagement.header" in caplog.text

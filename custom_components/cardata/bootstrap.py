@@ -40,7 +40,14 @@ from .api_parsing import extract_primary_vins, extract_telematic_payload, try_pa
 from .const import ALLOWED_VINS_KEY, API_BASE_URL, API_VERSION, BOOTSTRAP_COMPLETE
 from .http_retry import async_request_with_retry
 from .runtime import CardataRuntimeData, async_update_entry_data
-from .utils import get_all_registered_vins, is_valid_vin, redact_sensitive_data, redact_vin, redact_vin_in_text
+from .utils import (
+    get_all_registered_vins,
+    is_valid_vin,
+    redact_location_in_text,
+    redact_sensitive_data,
+    redact_vin,
+    redact_vin_in_text,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -536,7 +543,7 @@ async def async_seed_telematic_data(
 
             ok, payload = try_parse_json(response.text)
             if not ok:
-                error_excerpt = redact_vin_in_text(response.text[:200])
+                error_excerpt = redact_vin_in_text(redact_location_in_text(response.text[:200]))
                 _LOGGER.debug(
                     "Bootstrap telematic payload invalid for %s (container %s): %s",
                     redacted_vin,

@@ -237,3 +237,12 @@ class TestRedactLocation:
         assert "48.137154" not in redacted and "11.5761" not in redacted
         assert 'currentLocation.heading": {"value": 90}' in redacted
         assert '"timestamp": "2026-11-21T08:00:00Z"' in redacted
+
+    def test_a_coordinate_written_as_text_is_hidden(self):
+        """BMW's API sends every value as a string."""
+        payload = (
+            '{"telematicData":{"vehicle.cabin.infotainment.navigation.currentLocation.longitude":'
+            '{"timestamp":"2026-11-21T08:00:00.000Z","unit":"degrees","value":"-9.498705"}}}'
+        )
+        redacted = utils.redact_location_in_text(payload)
+        assert redacted == payload.replace("-9.498705", "<redacted>")
