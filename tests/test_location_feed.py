@@ -40,7 +40,12 @@ from pytest_homeassistant.common import (
 )
 
 from custom_components.cardata import binary_sensor as binary_sensor_platform, telematics
-from custom_components.cardata.const import DOMAIN, LOCATION_LATITUDE_DESCRIPTOR, LOCATION_LONGITUDE_DESCRIPTOR
+from custom_components.cardata.const import (
+    DESC_TRAVELLED_DISTANCE,
+    DOMAIN,
+    LOCATION_LATITUDE_DESCRIPTOR,
+    LOCATION_LONGITUDE_DESCRIPTOR,
+)
 from custom_components.cardata.coordinator import CardataCoordinator
 from custom_components.cardata.coordinator_housekeeping import async_cleanup_old_descriptors
 from custom_components.cardata.device_tracker import CardataDeviceTracker
@@ -147,6 +152,26 @@ def test_a_streamed_position_still_is_movement(coordinator):
     asyncio.run(coordinator.async_handle_message(_fix(52.52, 13.405, "2026-11-21T08:00:00Z")))
     asyncio.run(coordinator.async_handle_message(_fix(52.40, 13.30, "2026-11-21T09:00:00Z")))
 
+    assert coordinator.get_derived_is_moving(VIN) is True
+
+
+@pytest.mark.parametrize(("polled", "moving"), [(True, False), (False, True)])
+def test_only_a_streamed_odometer_is_movement(coordinator, freezer, polled, moving):
+    """Without GPS a rising odometer means driving, but not when a poll finds it hours later."""
+
+    def odometer(value):
+        return {"vin": VIN, "data": {DESC_TRAVELLED_DISTANCE: {"value": value, "unit": "km"}}}
+
+    asyncio.run(coordinator.async_handle_message(_fix(52.52, 13.405, "2026-11-21T08:00:00Z")))
+    asyncio.run(coordinator.async_handle_message(odometer(1000.0)))
+    freezer.tick(1800)
+    assert coordinator.get_derived_is_moving(VIN) is False
+    freezer.tick(1800)
+    asyncio.run(coordinator.async_handle_message(odometer(1015.0), is_telematic=polled))
+    assert coordinator.get_derived_is_moving(VIN) is moving
+
+    freezer.tick(1800)
+    asyncio.run(coordinator.async_handle_message(odometer(1016.0)))
     assert coordinator.get_derived_is_moving(VIN) is True
 
 

@@ -350,7 +350,7 @@ class MotionDetector:
         self._park_anchor[vin] = (lat, lon)
         self._park_readings[vin] = [(lat, lon, now)]
 
-    def update_mileage(self, vin: str, mileage: float) -> bool:
+    def update_mileage(self, vin: str, mileage: float, *, polled: bool = False) -> bool:
         """Update mileage tracking (odometer reading).
 
         Mileage is fallback indicator - used when GPS unavailable.
@@ -359,9 +359,10 @@ class MotionDetector:
         Args:
             vin: Vehicle identification number
             mileage: Current odometer reading (km or miles)
+            polled: The reading comes from the API, not from the stream
 
         Returns:
-            True if odometer increased (wheels turned)
+            True if odometer increased (wheels turned) just now
         """
         now = datetime.now(UTC)
         last_mileage = self._last_mileage.get(vin)
@@ -373,6 +374,10 @@ class MotionDetector:
 
         # Odometer should only increase
         if mileage > last_mileage + 0.1:  # 0.1 tolerance for floating point
+            if polled:
+                # The wheels turned since the last reading, maybe hours ago
+                self._last_mileage[vin] = mileage
+                return False
             _LOGGER.debug(
                 "Motion: %s mileage increased %.1f -> %.1f (wheels turned)",
                 redact_vin(vin),

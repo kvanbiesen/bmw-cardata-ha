@@ -932,7 +932,11 @@ class CardataCoordinator:
 
         # Delegate all SOC-related descriptor processing
         if process_soc_descriptors(
-            self, vin, self._mileage_corrected(data, mileage_rejected, mileage_resolved), vehicle_state
+            self,
+            vin,
+            self._mileage_corrected(data, mileage_rejected, mileage_resolved),
+            vehicle_state,
+            is_telematic=is_telematic,
         ):
             schedule_debounce = True
 
