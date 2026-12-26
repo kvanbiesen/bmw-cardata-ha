@@ -334,7 +334,23 @@ class MotionDetector:
 
             return True
 
-    def update_mileage(self, vin: str, mileage: float) -> bool:
+    def relocate(self, vin: str, lat: float, lon: float) -> None:
+        """Move the parking anchor to a position that does not tell when the car got there.
+
+        Left where the stream stopped, the anchor would make the next streamed
+        position look like a drive although the car has not moved since. A car
+        whose stream has no position is tracked from here on by its odometer.
+        """
+        now = datetime.now(UTC)
+        self._last_location[vin] = (lat, lon)
+        self._last_gps_update.setdefault(vin, now)
+        anchor = self._park_anchor.get(vin)
+        if anchor is not None and haversine_m(anchor[0], anchor[1], lat, lon) <= self.PARK_RADIUS_M:
+            return
+        self._park_anchor[vin] = (lat, lon)
+        self._park_readings[vin] = [(lat, lon, now)]
+
+    def update_mileage(self, vin: str, mileage: float, *, polled: bool = False) -> bool:
         """Update mileage tracking (odometer reading).
 
         Mileage is fallback indicator - used when GPS unavailable.
@@ -343,9 +359,10 @@ class MotionDetector:
         Args:
             vin: Vehicle identification number
             mileage: Current odometer reading (km or miles)
+            polled: The reading comes from the API, not from the stream
 
         Returns:
-            True if odometer increased (wheels turned)
+            True if odometer increased (wheels turned) just now
         """
         now = datetime.now(UTC)
         last_mileage = self._last_mileage.get(vin)
@@ -357,6 +374,10 @@ class MotionDetector:
 
         # Odometer should only increase
         if mileage > last_mileage + 0.1:  # 0.1 tolerance for floating point
+            if polled:
+                # The wheels turned since the last reading, maybe hours ago
+                self._last_mileage[vin] = mileage
+                return False
             _LOGGER.debug(
                 "Motion: %s mileage increased %.1f -> %.1f (wheels turned)",
                 redact_vin(vin),

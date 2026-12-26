@@ -175,11 +175,21 @@ def _install_homeassistant_stubs() -> None:
         def async_write_ha_state(self) -> None:
             return
 
+    class RestoredExtraData:
+        def __init__(self, json_dict) -> None:
+            self.json_dict = json_dict
+
+        def as_dict(self):
+            return self.json_dict
+
     class RestoreEntity:
         def __init__(self) -> None:
             self.hass = None
 
         async def async_get_last_state(self):
+            return None
+
+        async def async_get_last_extra_data(self):
             return None
 
         async def async_added_to_hass(self) -> None:
@@ -260,6 +270,7 @@ def _install_homeassistant_stubs() -> None:
     event.async_track_state_change_event = async_track_state_change_event
     entity_platform.AddEntitiesCallback = object
     restore_state.RestoreEntity = RestoreEntity
+    restore_state.RestoredExtraData = RestoredExtraData
     entity_registry.async_get = async_get_entity_registry
     entity_registry.async_entries_for_config_entry = async_entries_for_config_entry
     device_registry.DeviceInfo = dict

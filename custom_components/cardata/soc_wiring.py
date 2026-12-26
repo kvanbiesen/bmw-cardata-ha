@@ -836,6 +836,8 @@ def process_soc_descriptors(
     vin: str,
     data: dict[str, Any],
     vehicle_state: dict[str, DescriptorState],
+    *,
+    is_telematic: bool = False,
 ) -> bool:
     """Process all SOC-related descriptors from a message.
 
@@ -1070,7 +1072,7 @@ def process_soc_descriptors(
             mileage = _mileage_km(mileage_state.value, mileage_state.unit) if mileage_state else None
             if mileage is not None:
                 try:
-                    coordinator._motion_detector.update_mileage(vin, mileage)
+                    coordinator._motion_detector.update_mileage(vin, mileage, polled=is_telematic)
                     needs_anchor = magic_soc_pred.update_driving_mileage(vin, mileage)
                     if needs_anchor or vin not in magic_soc_pred._driving_sessions:
                         # Use CACHED isMoving state (not live) to avoid orphaned sessions.

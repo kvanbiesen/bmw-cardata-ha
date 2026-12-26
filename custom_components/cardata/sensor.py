@@ -69,10 +69,7 @@ from .const import (
     DESC_TRAVELLED_DISTANCE,
     DESC_TRIP_END_TIME,
     DOMAIN,
-    LOCATION_ALTITUDE_DESCRIPTOR,
-    LOCATION_HEADING_DESCRIPTOR,
-    LOCATION_LATITUDE_DESCRIPTOR,
-    LOCATION_LONGITUDE_DESCRIPTOR,
+    LOCATION_DESCRIPTORS,
     MAGIC_SOC_DESCRIPTOR,
     OBFCM_PHEV_ONLY_DESCRIPTORS,
     OPENING_STATUS_DESCRIPTORS,
@@ -144,12 +141,7 @@ class CardataSensor(CardataEntity, RestoreSensor):
         self._published_attributes: dict[str, Any] | None = None
 
         # create Raw data gps Sensors but hidden
-        if descriptor in (
-            LOCATION_LATITUDE_DESCRIPTOR,
-            LOCATION_LONGITUDE_DESCRIPTOR,
-            LOCATION_ALTITUDE_DESCRIPTOR,
-            LOCATION_HEADING_DESCRIPTOR,
-        ):
+        if descriptor in LOCATION_DESCRIPTORS:
             self._attr_entity_registry_enabled_default = False
 
         # The binary sensor built from this descriptor answers the open or
