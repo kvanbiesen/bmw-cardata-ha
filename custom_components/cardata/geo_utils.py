@@ -28,7 +28,7 @@
 from __future__ import annotations
 
 import math
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 # BMW sends a fix's latitude and longitude as two messages. Halves whose BMW
@@ -56,6 +56,24 @@ def _parse_timestamp(value: str | None) -> datetime | None:
         return datetime.fromisoformat(value)
     except (ValueError, TypeError):
         return None
+
+
+def is_older_fix(timestamp: str | None, stored_timestamp: str | None) -> bool:
+    """Tell whether a reading was sent by the car before the one already held.
+
+    Without two timestamps that compare there is no telling, and it is not.
+    Nor is it when the one held lies in the future: that one is wrong, and
+    would keep every later reading out.
+    """
+    new = _parse_timestamp(timestamp)
+    stored = _parse_timestamp(stored_timestamp)
+    if new is None or stored is None:
+        return False
+    try:
+        return new < stored <= datetime.now(UTC)
+    except TypeError:
+        # Naive and aware timestamps mixed
+        return False
 
 
 def coordinates_paired(

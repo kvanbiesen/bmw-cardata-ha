@@ -35,7 +35,8 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.cardata import binary_sensor as binary_sensor_platform
 from custom_components.cardata.const import DOMAIN, LOCATION_LATITUDE_DESCRIPTOR, LOCATION_LONGITUDE_DESCRIPTOR
 from custom_components.cardata.coordinator import CardataCoordinator
-from custom_components.cardata.geo_utils import coordinates_paired
+from custom_components.cardata.coordinator_housekeeping import async_cleanup_old_descriptors
+from custom_components.cardata.geo_utils import coordinates_paired, is_older_fix
 
 VIN = "WBA00000000000001"
 
@@ -89,6 +90,48 @@ def test_a_car_streamed_where_a_poll_found_it_has_not_moved(coordinator):
     asyncio.run(coordinator.async_handle_message(_fix(52.49, 13.37, "2026-11-21T13:00:00Z")))
 
     assert coordinator.get_derived_is_moving(VIN) is False
+
+
+def test_an_older_polled_position_does_not_replace_the_streamed_one(coordinator):
+    asyncio.run(coordinator.async_handle_message(_fix(52.40, 13.30, "2026-11-21T09:00:00Z")))
+    asyncio.run(coordinator.async_handle_message(_fix(52.52, 13.405, "2026-11-21T08:00:00Z"), is_telematic=True))
+
+    assert coordinator.data[VIN][LOCATION_LATITUDE_DESCRIPTOR].value == "52.4"
+    assert coordinator.data[VIN][LOCATION_LONGITUDE_DESCRIPTOR].value == "13.3"
+
+
+def test_a_position_held_over_an_older_polled_one_is_not_evicted(coordinator):
+    asyncio.run(coordinator.async_handle_message(_fix(52.40, 13.30, "2026-11-21T09:00:00Z")))
+    for descriptor in (LOCATION_LATITUDE_DESCRIPTOR, LOCATION_LONGITUDE_DESCRIPTOR):
+        coordinator.data[VIN][descriptor].last_seen -= coordinator._MAX_DESCRIPTOR_AGE_SECONDS + 1
+    asyncio.run(coordinator.async_handle_message(_fix(52.52, 13.405, "2026-11-21T08:00:00Z"), is_telematic=True))
+    asyncio.run(async_cleanup_old_descriptors(coordinator))
+
+    assert coordinator.data[VIN][LOCATION_LATITUDE_DESCRIPTOR].value == "52.4"
+
+
+def test_a_newer_polled_position_is_taken(coordinator):
+    asyncio.run(coordinator.async_handle_message(_fix(52.52, 13.405, "2026-11-21T08:00:00Z")))
+    asyncio.run(coordinator.async_handle_message(_fix(52.40, 13.30, "2026-11-21T09:00:00Z"), is_telematic=True))
+
+    assert coordinator.data[VIN][LOCATION_LATITUDE_DESCRIPTOR].value == "52.4"
+
+
+@pytest.mark.parametrize(
+    ("timestamp", "stored", "older"),
+    [
+        ("2026-11-21T08:00:00Z", "2026-11-21T09:00:00Z", True),
+        ("2026-11-21T08:00:00.000Z", "2026-11-21T09:30:00+02:00", False),
+        ("2026-11-21T09:00:00Z", "2026-11-21T09:00:00Z", False),
+        (None, "2026-11-21T09:00:00Z", False),
+        ("2026-11-21T08:00:00Z", None, False),
+        ("yesterday", "2026-11-21T09:00:00Z", False),
+        ("2026-11-21T08:00:00", "2026-11-21T09:00:00Z", False),
+        ("2026-11-21T08:00:00Z", "2999-11-21T09:00:00Z", False),
+    ],
+)
+def test_only_a_timestamp_that_compares_makes_a_reading_older(timestamp, stored, older):
+    assert is_older_fix(timestamp, stored) is older
 
 
 def test_a_streamed_position_still_is_movement(coordinator):

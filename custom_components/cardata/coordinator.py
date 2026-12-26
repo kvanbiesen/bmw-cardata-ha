@@ -48,6 +48,7 @@ from .const import (
     DESC_TRAVELLED_DISTANCE,
     DIAGNOSTIC_LOG_INTERVAL,
     DOMAIN,
+    LOCATION_DESCRIPTORS,
     LOCATION_LATITUDE_DESCRIPTOR,
     LOCATION_LONGITUDE_DESCRIPTOR,
     MAGIC_SOC_DESCRIPTOR,
@@ -67,7 +68,7 @@ from .device_info import (
     restore_descriptor_state as _di_restore_descriptor_state,
 )
 from .fault_memory import expand_fault_memory
-from .geo_utils import paired_location
+from .geo_utils import is_older_fix, paired_location
 from .magic_soc import MagicSOCPredictor
 from .message_utils import (
     is_within_catalogue_limits,
@@ -800,6 +801,16 @@ class CardataCoordinator:
                     value,
                 )
                 continue
+
+            if is_telematic and descriptor in LOCATION_DESCRIPTORS:
+                # The stream may have brought a later position than the one
+                # BMW's API still answers with.
+                held = vehicle_state.get(descriptor)
+                if held is not None and is_older_fix(timestamp, held.timestamp):
+                    _LOGGER.debug("Ignoring older polled %s for VIN %s", descriptor, redacted_vin)
+                    # Still answered for, so not to be dropped as abandoned
+                    held.last_seen = time.time()
+                    continue
 
             if descriptor == "vehicle.vehicle.preConditioning.activity":
                 _LOGGER.debug("Preconditioning activity for %s: %s", redacted_vin, value)

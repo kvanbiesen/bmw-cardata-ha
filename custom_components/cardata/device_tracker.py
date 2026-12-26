@@ -48,6 +48,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from .const import (
     DOMAIN,
     LOCATION_ALTITUDE_DESCRIPTOR,
+    LOCATION_DESCRIPTORS,
     LOCATION_HEADING_DESCRIPTOR,
     LOCATION_LATITUDE_DESCRIPTOR,
     LOCATION_LONGITUDE_DESCRIPTOR,
@@ -139,12 +140,7 @@ async def async_setup_entry(
     # Subscribe to location updates
     @callback
     def handle_location_update(vin: str, descriptor: str) -> None:
-        if descriptor in (
-            LOCATION_LATITUDE_DESCRIPTOR,
-            LOCATION_LONGITUDE_DESCRIPTOR,
-            LOCATION_HEADING_DESCRIPTOR,
-            LOCATION_ALTITUDE_DESCRIPTOR,
-        ):
+        if descriptor in LOCATION_DESCRIPTORS:
             ensure_tracker(vin)
 
     unsub = async_dispatcher_connect(
@@ -308,12 +304,7 @@ class CardataDeviceTracker(CardataEntity, TrackerEntity, RestoreEntity):
 
         Runs in the event loop as a @callback; it must not block.
         """
-        if vin != self.vin or descriptor not in (
-            LOCATION_LATITUDE_DESCRIPTOR,
-            LOCATION_LONGITUDE_DESCRIPTOR,
-            LOCATION_HEADING_DESCRIPTOR,
-            LOCATION_ALTITUDE_DESCRIPTOR,
-        ):
+        if vin != self.vin or descriptor not in LOCATION_DESCRIPTORS:
             return
 
         now = time.monotonic()
