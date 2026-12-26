@@ -1,0 +1,94 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "BMW Cardata",
+        "description": "Sartu zure BMW CarData bezero IDa."
+      },
+      "authorize": {
+        "title": "Baimendu BMW CarData",
+        "description": "Ireki {verification_url} eta sartu {user_code} erabiltzaile-kodea, eskatzen bazaizu. Gailua onartu ondoren, egin klik Bidali aukeran. Onarpena jada egin bada, egin klik berriro Bidali aukeran jarraitzeko."
+      }
+    },
+    "error": {
+      "authorization_failed": "BMW baimenketa ez da osatu. Hau gerta daiteke 'Ukatu' sakatu baduzu, onartu aurretik orria itxi baduzu, eskaera denboraz kanpo geratu bada edo BMWren zerbitzariek aldi baterako arazoren bat izan badute (ez da beti zure errua). Errorearen xehetasunak: {error}. Baimenketa-esteka berri bat sortu da behean. Ireki eta onartu, gero egin klik berriro Bidali aukeran.",
+      "device_code_failed": "BMWk gailuaren baimenketa-eskaera baztertu du ({error}). Egiaztatu bezero IDa baliozkoa dela eta saiatu berriro.",
+      "invalid_client_id": "Sartu BMW CarData bezero IDa."
+    },
+    "abort": {
+      "auth_failed": "BMW baimenketaren erantzuna osatu gabe zegoen (tokenak falta dira). Saiatu berriro.",
+      "reauth_device_code_failed": "BMWk gailuaren baimenketa-eskaera baztertu du ({error}). Eguneratu bezero IDa Konfiguratu > Hasi gailuaren baimenketa berriro atalean, edo kendu eta gehitu berriro integrazioa.",
+      "reauth_missing_client_id": "Integrazio-sarrera honek ez du bezero IDrik. Kendu eta gehitu berriro integrazioa berriro baimentzeko.",
+      "reauth_failed": "Ezin izan da birbaimenketa hasi. Saiatu berriro integrazioaren aukeretatik.",
+      "reauth_successful": "Berrautentifikazioa ongi egin da",
+      "already_in_progress": "Hau konfiguratzen ari da jada. Amaitu lehendik dagoen konfigurazioa berriro hasi aurretik."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Eskuzko ekintzak",
+        "description": "Hautatu exekutatu nahi duzun ekintza. «Tokenak freskatu» aukera tokenak soilik freskatzen saiatzen da, berriro autentifikatu gabe. Arazoak badituzu, horren ondoren HA berrabiaraztea gomendatzen dugu."
+      },
+      "action_settings": {
+        "title": "Ezarpenak",
+        "data": {
+          "enable_magic_soc": "Gaitu Magic SOC (gidatzeko kontsumoaren iragarpena)",
+          "enable_charging_history": "Gaitu kargen historia (eguneko API kontsulta)",
+          "enable_tyre_diagnosis": "Gaitu pneumatikoen diagnostikoa (eguneko API kontsulta)",
+          "enable_trip_end_polling": "Gaitu bidaia amaierako kontsulta",
+          "trip_poll_cooldown_minutes": "Bidaia amaierako kontsulten itxaron-denbora (minutuak)",
+          "enable_external_power_injection": "Erabili kanpoko potentzia-neurgailua kargarako"
+        },
+        "data_description": {
+          "enable_charging_history": "BMWren karga-saioen historia egunean behin eskuratzen du. Ibilgailu bakoitzeko egunean API dei gehigarri bat erabiltzen du zure eguneko 50 deien kuotatik.",
+          "enable_tyre_diagnosis": "Pneumatikoen osasun- eta higadura-datuak BMWtik egunean behin eskuratzen ditu. Ibilgailu bakoitzeko egunean API dei gehigarri bat erabiltzen du zure eguneko 50 deien kuotatik.",
+          "enable_trip_end_polling": "Gaituta dagoenean, ibilgailua gelditzen den bakoitzean berehalako API kontsulta bat abiarazten du. Desgaitu aukera hau bidaia labur asko egiten badituzu eta APIaren eguneko mugara iristen bazara. Programatutako kontsultek martxan jarraitzen dute edozein kasutan.",
+          "trip_poll_cooldown_minutes": "Ibilgailu beraren bidaia amaierako kontsulten arteko gutxieneko itxaronaldia (lehenetsia: 10). Handitu balio hau bidaia laburrak maiz egiten dituzunean APIaren erabilera murrizteko.",
+          "enable_external_power_injection": "Baimendu automatizazio batek tokian neurtutako karga-potentzia SOC iragarleari bidaltzea cardata.update_charging_power zerbitzuaren bidez. Tokiko neurketa berriak iristen diren bitartean, BMWtik datorren V×A balioa ez da erabiltzen. Utzi desgaituta, kontagailu adimendun bat erabiltzen ez baduzu edo konektatu ez baduzu."
+        }
+      },
+      "action_mqtt_broker": {
+        "title": "MQTT brokerra",
+        "description": "Konfiguratu MQTT broker pertsonalizatu bat BMWren amaiera-puntuaren ordez. Erabili hau bmw-mqtt-bridge-rekin BMW datuak tokiko broker batetik berrerreproduzitzeko, kontsumitzaile askok BMW MQTT konexio bakarra partekatu ahal izan dezaten.",
+        "data": {
+          "custom_mqtt_enabled": "Erabili MQTT broker pertsonalizatua",
+          "custom_mqtt_host": "Brokerraren ostalaria",
+          "custom_mqtt_port": "Brokerraren portua",
+          "custom_mqtt_username": "Erabiltzaile-izena (aukerakoa)",
+          "custom_mqtt_password": "Pasahitza (aukerakoa)",
+          "custom_mqtt_tls": "TLS modua",
+          "custom_mqtt_topic_prefix": "Gai-aurrizkia (adib. bmw/)"
+        },
+        "data_description": {
+          "custom_mqtt_enabled": "Gaituta dagoenean, zure broker pertsonalizatura konektatzen da BMWren MQTT amaiera-puntuaren ordez.",
+          "custom_mqtt_host": "Zure MQTT brokerraren ostalari-izena edo IP helbidea.",
+          "custom_mqtt_port": "Portu-zenbakia (lehenetsia: 1883 TCP arrunterako, 8883 TLSrako).",
+          "custom_mqtt_username": "Utzi hutsik sarbide anonimorako.",
+          "custom_mqtt_password": "Utzi hutsik sarbide anonimorako.",
+          "custom_mqtt_tls": "Off = TCP arrunta, TLS = egiaztatutako ziurtagiria, TLS (self-signed) = ziurtagiriaren balidazioa saltatu.",
+          "custom_mqtt_topic_prefix": "Zubiaren gai-aurrizkia. Mezuak '{prefix}{vin}' gaian espero dira. Lehenetsia: bmw/"
+        }
+      }
+    },
+    "error": {
+      "refresh_failed": "Tokenaren freskatzeak huts egin du: {error}",
+      "runtime_missing": "Integrazioaren exekuzio-ingurunea ez dago prest. Saiatu berriro konfigurazioa amaitu ondoren.",
+      "no_vins": "Oraindik ez da VINik ezagutzen. Itxaron datu-fluxuak ibilgailu bat aurkitu arte edo abiarazi eskuz behin.",
+      "invalid_client_id": "Sartu BMW CarData bezero IDa.",
+      "mqtt_host_required": "Brokerraren ostalaria beharrezkoa da MQTT pertsonalizatua gaituta dagoenean.",
+      "confirm": "Markatu laukia baieztatzeko.",
+      "reset_failed": "Edukiontziaren berrezarpenak huts egin du: {error}",
+      "missing_token": "Ez dago sarbide-tokenik eskuragarri. Baimendu integrazioa berriro.",
+      "cleanup_failed": "Entitateen garbiketak huts egin du: {error}"
+    },
+    "abort": {
+      "auth_failed": "BMW baimenketaren erantzuna osatu gabe zegoen (tokenak falta dira). Saiatu berriro.",
+      "reauth_started": "Baimenketa berrabiarazi da. Osatu saio-hasierako fluxu berria jakinarazpenetik.",
+      "reauth_device_code_failed": "BMWk gailuaren baimenketa-eskaera baztertu du ({error}). Eguneratu bezero IDa integrazioaren aukeretan eta saiatu berriro.",
+      "reauth_missing_client_id": "Integrazio-sarrera honek ez du bezero IDrik. Kendu eta gehitu berriro integrazioa berriro baimentzeko.",
+      "reauth_failed": "Ezin izan da birbaimenketa hasi. Saiatu berriro integrazioaren aukeretatik.",
+      "unknown": "Ustekabeko errorea"
+    }
+  }
+}
