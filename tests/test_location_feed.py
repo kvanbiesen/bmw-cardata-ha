@@ -64,11 +64,69 @@ def test_a_fix_reaches_the_motion_detector_without_a_device_tracker(coordinator)
     assert VIN in coordinator._motion_detector.get_tracked_vins()
 
 
+def _fix(lat, lon, timestamp):
+    """Return a whole fix the way BMW's API writes it, with the values as text."""
+    data = {
+        LOCATION_LATITUDE_DESCRIPTOR: {"value": str(lat), "timestamp": timestamp},
+        LOCATION_LONGITUDE_DESCRIPTOR: {"value": str(lon), "timestamp": timestamp},
+    }
+    return {"vin": VIN, "data": data}
+
+
+def test_a_polled_position_is_not_movement(coordinator):
+    """A car polled 15 km from its last position is parked there for all we know."""
+    asyncio.run(coordinator.async_handle_message(_fix(52.52, 13.405, "2026-11-21T08:00:00Z")))
+    asyncio.run(coordinator.async_handle_message(_fix(52.40, 13.30, "2026-11-21T09:00:00Z"), is_telematic=True))
+
+    assert coordinator.data[VIN][LOCATION_LATITUDE_DESCRIPTOR].value == "52.4"
+    assert coordinator.get_derived_is_moving(VIN) is False
+
+
+def test_a_car_streamed_where_a_poll_found_it_has_not_moved(coordinator):
+    """The stream can miss the end of a trip that the trip-end poll then brings."""
+    asyncio.run(coordinator.async_handle_message(_fix(52.50, 13.38, "2026-11-21T08:00:00Z")))
+    asyncio.run(coordinator.async_handle_message(_fix(52.49, 13.37, "2026-11-21T08:05:00Z"), is_telematic=True))
+    asyncio.run(coordinator.async_handle_message(_fix(52.49, 13.37, "2026-11-21T13:00:00Z")))
+
+    assert coordinator.get_derived_is_moving(VIN) is False
+
+
+def test_a_streamed_position_still_is_movement(coordinator):
+    asyncio.run(coordinator.async_handle_message(_fix(52.52, 13.405, "2026-11-21T08:00:00Z")))
+    asyncio.run(coordinator.async_handle_message(_fix(52.40, 13.30, "2026-11-21T09:00:00Z")))
+
+    assert coordinator.get_derived_is_moving(VIN) is True
+
+
 def test_null_island_is_not_fed(coordinator):
     _send(coordinator, LOCATION_LATITUDE_DESCRIPTOR, 0.0, "2026-11-21T08:00:00Z")
     _send(coordinator, LOCATION_LONGITUDE_DESCRIPTOR, 0.0, "2026-11-21T08:00:00Z")
 
     assert VIN not in coordinator._motion_detector.get_tracked_vins()
+
+
+def test_a_trip_shows_on_the_odometer_when_only_polls_bring_a_position(coordinator, freezer):
+    runtime = MagicMock()
+    coordinator.hass.data = {DOMAIN: {"entry": runtime}}
+    asyncio.run(coordinator.async_handle_message(_fix(52.52, 13.405, "2026-11-21T08:00:00Z"), is_telematic=True))
+    seen = []
+    for kilometres in [1000, *range(1000, 1010), *[1009] * 20]:
+        freezer.tick(60)
+        odometer = {"vehicle.vehicle.travelledDistance": {"value": kilometres, "unit": "km"}}
+        asyncio.run(coordinator.async_handle_message({"vin": VIN, "data": odometer}))
+        asyncio.run(coordinator._async_log_diagnostics())
+        seen.append(coordinator._last_derived_is_moving.get(VIN))
+
+    assert seen[0] is False and True in seen and seen[-1] is False
+    runtime.request_trip_poll.assert_called_once_with(VIN)
+
+
+def test_the_first_streamed_position_away_from_a_polled_one_is_movement(coordinator):
+    asyncio.run(coordinator.async_handle_message(_fix(52.52, 13.405, "2026-11-21T08:00:00Z"), is_telematic=True))
+    assert coordinator.get_derived_is_moving(VIN) is False
+    asyncio.run(coordinator.async_handle_message(_fix(52.53, 13.405, "2026-11-21T09:00:00Z")))
+
+    assert coordinator.get_derived_is_moving(VIN) is True
 
 
 def test_halves_with_matching_timestamps_pair():

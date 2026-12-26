@@ -334,6 +334,22 @@ class MotionDetector:
 
             return True
 
+    def relocate(self, vin: str, lat: float, lon: float) -> None:
+        """Move the parking anchor to a position that does not tell when the car got there.
+
+        Left where the stream stopped, the anchor would make the next streamed
+        position look like a drive although the car has not moved since. A car
+        whose stream has no position is tracked from here on by its odometer.
+        """
+        now = datetime.now(UTC)
+        self._last_location[vin] = (lat, lon)
+        self._last_gps_update.setdefault(vin, now)
+        anchor = self._park_anchor.get(vin)
+        if anchor is not None and haversine_m(anchor[0], anchor[1], lat, lon) <= self.PARK_RADIUS_M:
+            return
+        self._park_anchor[vin] = (lat, lon)
+        self._park_readings[vin] = [(lat, lon, now)]
+
     def update_mileage(self, vin: str, mileage: float) -> bool:
         """Update mileage tracking (odometer reading).
 

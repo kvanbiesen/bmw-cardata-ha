@@ -307,7 +307,7 @@ class CardataCoordinator:
 
     # --- Derived motion detection from GPS ---
 
-    def _feed_paired_location(self, vin: str) -> None:
+    def _feed_paired_location(self, vin: str, *, polled: bool) -> None:
         """Hand the motion detector the vehicle's position once both halves of a fix are in.
 
         Done here rather than in the device tracker, which Home Assistant never
@@ -318,8 +318,26 @@ class CardataCoordinator:
         position = paired_location(
             vehicle_state.get(LOCATION_LATITUDE_DESCRIPTOR), vehicle_state.get(LOCATION_LONGITUDE_DESCRIPTOR)
         )
-        if position is not None:
+        if position is None:
+            return
+        if polled:
+            # A poll says where the car was last seen, which may be hours ago.
+            # It is no sign that the car is moving now.
+            self._motion_detector.relocate(vin, *position)
+            self._announce_is_moving(vin)
+        else:
             self._update_location_tracking(vin, *position)
+
+    def _announce_is_moving(self, vin: str) -> bool:
+        """Have the isMoving binary sensor created on the first position of a vehicle.
+
+        Returns whether this was the first.
+        """
+        if self._motion_detector.has_signaled_entity(vin):
+            return False
+        self._motion_detector.signal_entity_created(vin)
+        self._safe_dispatcher_send(self.signal_new_binary, vin, "vehicle.isMoving")
+        return True
 
     def _update_location_tracking(self, vin: str, lat: float, lon: float) -> bool:
         """Update location tracking and handle isMoving state changes.
@@ -333,11 +351,7 @@ class CardataCoordinator:
         result = self._motion_detector.update_location(vin, lat, lon)
 
         # Handle isMoving entity creation and state changes
-        if not self._motion_detector.has_signaled_entity(vin):
-            # First GPS for this VIN - create the isMoving binary sensor
-            self._motion_detector.signal_entity_created(vin)
-            self._safe_dispatcher_send(self.signal_new_binary, vin, "vehicle.isMoving")
-        else:
+        if not self._announce_is_moving(vin):
             # Check if motion state actually changed
             current_state = self.get_derived_is_moving(vin)
             previous_state = self._last_derived_is_moving.get(vin)
@@ -721,7 +735,7 @@ class CardataCoordinator:
             )
 
         if immediate_updates:
-            self._feed_paired_location(vin)
+            self._feed_paired_location(vin, polled=is_telematic)
         for update_vin, descriptor in immediate_updates:
             self._safe_dispatcher_send(self.signal_update, update_vin, descriptor)
 
