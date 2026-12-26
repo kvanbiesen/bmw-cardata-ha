@@ -32,12 +32,18 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from pytest_homeassistant.common import MockConfigEntry
+from homeassistant.core import State
+from pytest_homeassistant.common import (
+    MockConfigEntry,
+    MockEntityPlatform,
+    mock_restore_cache_with_extra_data,
+)
 
 from custom_components.cardata import binary_sensor as binary_sensor_platform, telematics
 from custom_components.cardata.const import DOMAIN, LOCATION_LATITUDE_DESCRIPTOR, LOCATION_LONGITUDE_DESCRIPTOR
 from custom_components.cardata.coordinator import CardataCoordinator
 from custom_components.cardata.coordinator_housekeeping import async_cleanup_old_descriptors
+from custom_components.cardata.device_tracker import CardataDeviceTracker
 from custom_components.cardata.geo_utils import coordinates_paired, is_older_fix
 from custom_components.cardata.http_retry import HttpResponse
 
@@ -253,3 +259,32 @@ def test_a_poll_does_not_log_the_position(caplog):
     assert "52.4012" not in caplog.text and "13.3034" not in caplog.text
     assert VIN not in caplog.text
     assert "vehicle.drivetrain.batteryManagement.header" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("stored", "polled_at", "latitude"),
+    [
+        ({"fix_timestamp": "2026-11-21T09:00:00Z"}, "2026-11-21T08:00:00Z", 52.40),
+        ({"fix_timestamp": "2026-11-21T09:00:00Z"}, "2026-11-21T10:00:00Z", 52.52),
+        ({"fix_timestamp": None}, "2026-11-21T08:00:00Z", 52.52),
+        ({"fix_timestamp": 5}, "2026-11-21T08:00:00Z", 52.52),
+        ({}, "2026-11-21T08:00:00Z", 52.52),
+    ],
+)
+async def test_a_restored_position_gives_way_only_to_a_later_one(hass, stored, polled_at, latitude):
+    state = State("device_tracker.car", "not_home", {"latitude": 52.40, "longitude": 13.30})
+    mock_restore_cache_with_extra_data(hass, [(state, stored)])
+    coordinator = CardataCoordinator(hass, "entry")
+    coordinator.names[VIN] = "Car"
+    tracker = CardataDeviceTracker(coordinator, VIN)
+    tracker.entity_id = "device_tracker.car"
+    await MockEntityPlatform(hass, domain="device_tracker", platform_name=DOMAIN).async_add_entities([tracker])
+    assert tracker.latitude == 52.40
+
+    await coordinator.async_handle_message(_fix(52.52, 13.405, polled_at), is_telematic=True)
+    await hass.async_block_till_done()
+
+    assert tracker.latitude == latitude
+    kept = polled_at if latitude == 52.52 else stored["fix_timestamp"]
+    assert tracker.extra_restore_state_data.as_dict() == {"fix_timestamp": kept}
+    await coordinator.async_stop_watchdog()

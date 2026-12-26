@@ -43,7 +43,7 @@ from homeassistant.helpers.entity_registry import (
     async_entries_for_config_entry,
     async_get,
 )
-from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
 
 from .const import (
     DOMAIN,
@@ -55,7 +55,8 @@ from .const import (
 )
 from .coordinator import CardataCoordinator
 from .entity import CardataEntity, forget_removed_vehicles
-from .geo_utils import coordinates_paired, haversine_m
+from .geo_utils import coordinates_paired, haversine_m, is_older_fix
+from .message_utils import sanitize_timestamp_string
 from .metadata import get_images_directory, image_file_stem
 from .runtime import CardataRuntimeData
 from .utils import async_wait_for_bootstrap, redact_vin
@@ -180,6 +181,8 @@ class CardataDeviceTracker(CardataEntity, TrackerEntity, RestoreEntity):
         # Current known good coordinates (renamed from _restored for clarity)
         self._current_lat: float | None = None
         self._current_lon: float | None = None
+        # BMW timestamp of the last fix taken, kept across a restart
+        self._current_bmw_ts: str | None = None
         self._heading: float | None = None
         self._altitude: float | None = None
         self._altitude_unit: str | None = None
@@ -229,6 +232,8 @@ class CardataDeviceTracker(CardataEntity, TrackerEntity, RestoreEntity):
                 try:
                     self._current_lat = float(lat)
                     self._current_lon = float(lon)
+                    if (extra := await self.async_get_last_extra_data()) is not None:
+                        self._current_bmw_ts = sanitize_timestamp_string(extra.as_dict().get("fix_timestamp"))
                     _LOGGER.debug("Restored last known location for %s", self._redacted_vin)
                     # Write state immediately — super().async_added_to_hass() already
                     # wrote state with lat/lon=None before we restored the values here.
@@ -262,6 +267,7 @@ class CardataDeviceTracker(CardataEntity, TrackerEntity, RestoreEntity):
             if self._current_lat is None or self._current_lon is None:
                 self._current_lat = initial_lat
                 self._current_lon = initial_lon
+                self._current_bmw_ts = self._last_lat_bmw_ts
                 _LOGGER.debug("Initialized location from coordinator for %s", self._redacted_vin)
                 self.async_write_ha_state()
             else:
@@ -391,6 +397,13 @@ class CardataDeviceTracker(CardataEntity, TrackerEntity, RestoreEntity):
             _LOGGER.debug("Coordinates for %s do not pair (%s) - waiting for pair", redacted_vin, pair_method)
             return
 
+        # A poll after a restart can answer with a position from before the
+        # restored one, which the coordinator knows nothing about.
+        if is_older_fix(self._last_lat_bmw_ts, self._current_bmw_ts):
+            _LOGGER.debug("Ignoring a position for %s from before the current one", redacted_vin)
+            return
+        self._current_bmw_ts = self._last_lat_bmw_ts
+
         # Calculate distance from current position
         distance = 0.0
         position_changed = False
@@ -488,6 +501,11 @@ class CardataDeviceTracker(CardataEntity, TrackerEntity, RestoreEntity):
     def longitude(self) -> float | None:
         """Return last known longitude of the device."""
         return self._current_lon
+
+    @property
+    def extra_restore_state_data(self) -> RestoredExtraData:
+        """Return when the car sent its position, to restore along with it."""
+        return RestoredExtraData({"fix_timestamp": self._current_bmw_ts})
 
     @property
     def entity_picture(self) -> str | None:
