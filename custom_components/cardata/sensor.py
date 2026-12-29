@@ -97,6 +97,12 @@ from .sensor_helpers import (
     map_unit_to_ha,
     validate_restored_state,
 )
+from .tire_pressure import (
+    TIRE_DEVIATION_DESCRIPTORS,
+    TIRE_SOURCE_DESCRIPTORS,
+    CardataTireDeviationSensor,
+    read_wheel,
+)
 from .utils import redact_vin
 
 _LOGGER = logging.getLogger(__name__)
@@ -454,6 +460,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     charging_history_entities: dict[str, CardataChargingHistorySensor] = {}
     charging_energy_entities: dict[str, CardataChargingEnergySensor] = {}
     tyre_diagnosis_entities: dict[str, CardataTyreDiagnosisSensor] = {}
+    tire_deviation_entities: dict[tuple[str, str], CardataTireDeviationSensor] = {}
     forget_removed_vehicles(
         hass,
         entry,
@@ -463,6 +470,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         charging_history_entities,
         charging_energy_entities,
         tyre_diagnosis_entities,
+        tire_deviation_entities,
     )
 
     def ensure_charging_history_sensors(vin: str) -> None:
@@ -488,6 +496,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             return
         tyre_diagnosis_entities[vin] = CardataTyreDiagnosisSensor(coordinator, vin)
         async_add_entities([tyre_diagnosis_entities[vin]], True)
+
+    def ensure_tire_deviation_sensor(vin: str, descriptor: str, *, restored: bool = False) -> None:
+        """Ensure a wheel's deviation sensor exists once BMW sent its pressure and target."""
+        if (vin, descriptor) in tire_deviation_entities:
+            return
+        if not restored and read_wheel(coordinator, vin, TIRE_DEVIATION_DESCRIPTORS[descriptor]) is None:
+            return
+        tire_deviation_entities[(vin, descriptor)] = CardataTireDeviationSensor(coordinator, vin, descriptor)
+        async_add_entities([tire_deviation_entities[(vin, descriptor)]])
 
     def ensure_efficiency_learning_sensor(vin: str, *, restored: bool = False) -> None:
         """Ensure efficiency learning sensor exists for EVs/PHEVs with battery management.
@@ -587,6 +604,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         ensure_entity(vin, descriptor, from_signal=True)
         if descriptor in (DESC_SOC_HEADER, DESC_SOC_DISPLAYED):
             ensure_efficiency_learning_sensor(vin)
+        if deviation := TIRE_SOURCE_DESCRIPTORS.get(descriptor):
+            ensure_tire_deviation_sensor(vin, deviation)
 
     entry.async_on_unload(async_dispatcher_connect(hass, coordinator.signal_new_sensor, async_handle_new_sensor))
 
@@ -598,6 +617,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     @callback
     def async_handle_update_for_creation(vin: str, descriptor: str) -> None:
         ensure_entity(vin, descriptor, from_signal=True)  # <- Trust the signal!
+        if deviation := TIRE_SOURCE_DESCRIPTORS.get(descriptor):
+            ensure_tire_deviation_sensor(vin, deviation)
 
     entry.async_on_unload(async_dispatcher_connect(hass, coordinator.signal_update, async_handle_update_for_creation))
     # Note: signal_update subscription above handles entity creation for updates.
@@ -670,6 +691,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
                 ensure_tyre_diagnosis_sensor(vin)
                 continue
 
+            if descriptor in TIRE_DEVIATION_DESCRIPTORS:
+                ensure_tire_deviation_sensor(vin, descriptor, restored=True)
+                continue
+
             ensure_entity(vin, descriptor, assume_sensor=True)
     except Exception as err:
         _LOGGER.warning("Error restoring sensors from entity registry: %s", err)
@@ -678,6 +703,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     try:
         for vin, descriptor in coordinator.iter_descriptors(binary=False):
             ensure_entity(vin, descriptor)
+            if deviation := TIRE_SOURCE_DESCRIPTORS.get(descriptor):
+                ensure_tire_deviation_sensor(vin, deviation)
     except Exception as err:
         _LOGGER.warning("Error creating sensors from coordinator state: %s", err)
 

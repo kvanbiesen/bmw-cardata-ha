@@ -49,6 +49,13 @@ from .const import DOMAIN, OPENING_STATUS_DESCRIPTORS, OPENING_UNIQUE_ID_SUFFIX
 from .coordinator import CardataCoordinator
 from .entity import CardataEntity, forget_removed_vehicles
 from .runtime import CardataRuntimeData
+from .tire_pressure import (
+    DESC_TIRE_PRESSURE_LOW,
+    TIRE_DEVIATION_DESCRIPTORS,
+    TIRE_SOURCE_DESCRIPTORS,
+    CardataTirePressureLowSensor,
+    read_wheel,
+)
 from .utils import async_wait_for_bootstrap
 
 _LOGGER = logging.getLogger(__name__)
@@ -317,7 +324,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     await async_wait_for_bootstrap(stream_manager, context="Binary sensor setup")
 
     entities: dict[tuple[str, str], CardataBinarySensor] = {}
-    forget_removed_vehicles(hass, entry, entities)
+    tire_pressure_entities: dict[str, CardataTirePressureLowSensor] = {}
+    forget_removed_vehicles(hass, entry, entities, tire_pressure_entities)
+
+    def ensure_tire_pressure_sensor(vin: str, *, restored: bool = False) -> None:
+        """Ensure the low pressure sensor exists once one wheel has a pressure and a target."""
+        if vin in tire_pressure_entities:
+            return
+        if not restored and all(
+            read_wheel(coordinator, vin, wheel) is None for wheel in TIRE_DEVIATION_DESCRIPTORS.values()
+        ):
+            return
+        tire_pressure_entities[vin] = CardataTirePressureLowSensor(coordinator, vin)
+        async_add_entities([tire_pressure_entities[vin]])
 
     def ensure_entity(vin: str, descriptor: str, *, assume_binary: bool = False, from_signal: bool = False) -> None:
         """Ensure binary sensor entity exists for VIN + descriptor.
@@ -368,7 +387,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         async_dispatcher_connect(hass, coordinator.signal_new_sensor, async_handle_new_opening_sensor)
     )
 
-    # Note: We don't subscribe to signal_update for entity creation here.
+    # The low pressure sensor needs a pressure and its target, which can arrive
+    # apart, so it follows every update of either.
+    @callback
+    def async_handle_tire_update(vin: str, descriptor: str) -> None:
+        if descriptor in TIRE_SOURCE_DESCRIPTORS:
+            ensure_tire_pressure_sensor(vin)
+
+    for signal in (coordinator.signal_new_sensor, coordinator.signal_update):
+        entry.async_on_unload(async_dispatcher_connect(hass, signal, async_handle_tire_update))
+
+    # Note: Apart from that, we don't subscribe to signal_update for entity creation here.
     # - signal_new_binary handles new boolean descriptors
     # - iter_descriptors() loop below handles existing data
     # - Individual entities subscribe to signal_update for their own state updates
@@ -396,6 +425,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
                 ensure_entity(vin, descriptor, assume_binary=True)
             continue
 
+        if descriptor == DESC_TIRE_PRESSURE_LOW:
+            ensure_tire_pressure_sensor(vin, restored=True)
+            continue
+
         ensure_entity(vin, descriptor_from_unique_id(descriptor), assume_binary=True)
 
     # Add binary sensors from coordinator state
@@ -406,6 +439,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     for vin, descriptor in coordinator.iter_descriptors(binary=False):
         if descriptor in OPENING_STATUS_DESCRIPTORS:
             ensure_entity(vin, descriptor)
+        if descriptor in TIRE_SOURCE_DESCRIPTORS:
+            ensure_tire_pressure_sensor(vin)
 
     # The coordinator announces the derived isMoving sensor on a vehicle's
     # first GPS fix, which can come before this platform listened: from the
