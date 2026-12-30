@@ -353,6 +353,10 @@ class CardataSensor(CardataEntity, RestoreSensor):
             precision = get_display_precision(self._attr_device_class)
             if precision is not None:
                 self._attr_suggested_display_precision = precision
+            # device_class just became known for the first time (no restored
+            # or seeded state was available in async_added_to_hass to set it
+            # earlier)
+            self.async_registry_entry_updated()
 
         # Set state class if not already set (for new entities)
         if not hasattr(self, "_attr_state_class") or self._attr_state_class is None:
