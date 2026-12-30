@@ -279,6 +279,12 @@ class CardataSensor(CardataEntity, RestoreSensor):
         )
         self._handle_update(self.vin, self.descriptor)
 
+        # Re-resolve the registry unit override now that device_class is known,
+        # and force a write - _handle_update()'s smart-filter would otherwise
+        # skip it since native value/unit haven't changed, only the override has.
+        self.async_registry_entry_updated()
+        self.async_write_ha_state()
+
     async def async_will_remove_from_hass(self) -> None:
         """Unsubscribe from updates."""
         await super().async_will_remove_from_hass()
